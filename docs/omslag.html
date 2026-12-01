@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<title>Werdens FTP — omslag</title>
+<style>
+  :root{
+    --bg:#eef3fa; --kaart:#fff; --lijn:#dde6f2; --tekst:#0f172a; --zacht:#5b6b83;
+    --accent:#2ea3f2; --diep:#1e73be;
+    --merk:linear-gradient(90deg,#5ff0e8,#2ea3f2,#1e73be);
+  }
+  *{box-sizing:border-box;margin:0}
+  body{
+    width:1600px;height:900px;overflow:hidden;
+    font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--tekst);
+    background:
+      radial-gradient(1200px 500px at 15% -10%, #ffffff 0%, transparent 60%),
+      radial-gradient(900px 420px at 90% 0%, #e6f4ff 0%, transparent 55%),
+      var(--bg);
+    padding:56px 64px 0;
+  }
+  .boven{display:flex;align-items:center;gap:20px}
+  .boven img{height:58px}
+  .titel{font-size:46px;font-weight:750;letter-spacing:-.025em}
+  .tag{font-size:13px;letter-spacing:.2em;color:var(--zacht);text-transform:uppercase;margin-top:2px}
+  .rechts{margin-left:auto;text-align:right}
+  .rechts .een{font-size:15px;font-weight:650;color:var(--diep)}
+  .rechts .twee{font-size:13.5px;color:var(--zacht)}
+  .streep{height:5px;background:var(--merk);border-radius:3px;margin:22px 0 26px}
+  .onder{display:flex;gap:34px;align-items:flex-start}
+  .links{width:430px;flex:none}
+  .punt{display:flex;gap:12px;margin-bottom:15px;align-items:flex-start}
+  .vink{flex:none;width:22px;height:22px;border-radius:7px;background:#e3f3ff;color:var(--diep);
+        font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;margin-top:2px}
+  .punt b{font-weight:650}
+  .punt span{display:block;color:var(--zacht);font-size:14px}
+  .plaat{flex:1;min-width:0}
+  .venster{background:var(--kaart);border:1px solid var(--lijn);border-radius:16px;overflow:hidden;
+           box-shadow:0 26px 70px rgba(15,23,42,.18)}
+  .balk{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--lijn);background:#fbfdff}
+  .stip{width:11px;height:11px;border-radius:50%}
+  .adres{margin-left:10px;background:#f1f5fa;border:1px solid var(--lijn);border-radius:8px;
+         padding:5px 12px;font-size:12.5px;color:var(--zacht);flex:1;
+         font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  /* Vastklemmen op hoogte: het venster mag niet onder de voettekst doorlopen. */
+  .venster img{display:block;width:100%;height:560px;object-fit:cover;object-position:top}
+  .voet{position:fixed;left:64px;bottom:30px;right:64px;display:flex;align-items:center;
+        font-size:14px;color:var(--zacht)}
+  .voet .chips{margin-left:auto;display:flex;gap:9px}
+  .chip{border:1px solid var(--lijn);background:#fff;border-radius:999px;padding:6px 14px;
+        font-size:13px;font-weight:600;color:var(--diep)}
+</style>
+</head>
+<body>
+  <div class="boven">
+    <img src="../assets/werdens-media-logo.png" alt="Werdens Media">
+    <div>
+      <div class="titel">Werdens FTP</div>
+      <div class="tag">Werdens Media · eigen FTP-server</div>
+    </div>
+    <div class="rechts">
+      <div class="een">Eén bestand, geen installatie</div>
+      <div class="twee">Windows en Proxmox LXC · alles zelf geschreven</div>
+    </div>
+  </div>
+  <div class="streep"></div>
+
+  <div class="onder">
+    <div class="links">
+      <div class="punt"><div class="vink">1</div><div><b>Jan laten inleveren, zonder gedoe</b>
+        <span>Maak een account van het type “uploaden”: uw leverancier zet bestanden neer,
+        maar kan ze niet terugzien of weghalen.</span></div></div>
+      <div class="punt"><div class="vink">2</div><div><b>Klaar-te-kopiëren uitnodiging</b>
+        <span>Het dashboard maakt de complete FileZilla-instructie voor u, met adres,
+        poort, gebruiker en de stappen.</span></div></div>
+      <div class="punt"><div class="vink">3</div><div><b>Zien wat er binnenkomt</b>
+        <span>Blader door de FTP-map, download wat binnen is en volg alles in het logboek.</span></div></div>
+      <div class="punt"><div class="vink">4</div><div><b>Beveiligd en begrensd</b>
+        <span>FTPS met een eigen certificaat, IP-toegangslijst, blokkeerlijst voor
+        bestandstypen, snelheids- en ruimtelimieten.</span></div></div>
+    </div>
+    <div class="plaat">
+      <div class="venster">
+        <div class="balk">
+          <span class="stip" style="background:#f0a3a3"></span>
+          <span class="stip" style="background:#f3d39a"></span>
+          <span class="stip" style="background:#a8dcb4"></span>
+          <span class="adres">http://192.168.1.16:8081/</span>
+        </div>
+        <img src="img/overzicht.png" alt="Dashboard van Werdens FTP">
+      </div>
+    </div>
+  </div>
+
+  <div class="voet">
+    <span>Geen pip, geen node_modules — alleen python3</span>
+    <span class="chips">
+      <span class="chip">FTP + FTPS</span>
+      <span class="chip">Nederlands dashboard</span>
+      <span class="chip">Zelfondertekend certificaat</span>
+    </span>
+  </div>
+</body>
+</html>

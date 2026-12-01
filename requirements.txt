@@ -1,0 +1,6 @@
+# Werdens FTP heeft géén afhankelijkheden.
+#
+# De server, het dashboard en de certificaatgenerator zijn geschreven op de
+# standaardbibliotheek van Python (3.9 en nieuwer). Er is geen pip nodig, op
+# geen enkel systeem. Dit bestand staat er alleen zodat duidelijk is dat het
+# bewust leeg is.

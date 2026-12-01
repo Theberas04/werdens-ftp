@@ -1,0 +1,12 @@
+Copyright (c) 2026 Werdens Media. Alle rechten voorbehouden.
+
+Dit programma en de bijbehorende bestanden zijn eigendom van Werdens Media.
+Het gebruik, kopiëren, wijzigen en verspreiden is zonder voorafgaande
+schriftelijke toestemming niet toegestaan.
+
+Dit programma is volledig eigen werk en gebruikt uitsluitend de
+standaardbibliotheek van Python. Er is geen code van derden overgenomen. De
+functionele inspiratie voor de beheerfuncties komt van de FTP-module van
+Webmin/ProFTPD; daar is geen regel code uit overgenomen.
+
+Het programma wordt geleverd "zoals het is", zonder enige garantie.

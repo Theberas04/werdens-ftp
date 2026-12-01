@@ -1,0 +1,87 @@
+name: Windows-pakket
+
+# Bouwt het Windows-pakket, draait de zelfproef op het gebouwde .exe-bestand en
+# zet de ZIP klaar. Een release wordt aangemaakt bij een tag als v1.0.0.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Eenheidstests
+        run: python -m unittest discover -s test -v
+
+      - name: Zelfproef op de broncode
+        run: python main.py --selftest proef-bron.txt
+
+      - name: PyInstaller installeren
+        run: python -m pip install --upgrade pyinstaller
+
+      - name: Pakket bouwen
+        run: >
+          python -m PyInstaller --noconfirm --clean
+          --name WerdensFTP
+          --add-data "engine/web;engine/web"
+          --hidden-import engine.zelfcert
+          --hidden-import engine.zelfproef
+          main.py
+
+      - name: Zelfproef op het gebouwde pakket
+        shell: cmd
+        run: |
+          dist\WerdensFTP\WerdensFTP.exe --selftest "dist\WerdensFTP\zelftest.txt"
+          if errorlevel 1 (
+            echo ==== zelfproef mislukt ====
+            type "dist\WerdensFTP\zelftest.txt"
+            exit /b 1
+          )
+          type "dist\WerdensFTP\zelftest.txt"
+
+      - name: Aanvullende bestanden toevoegen
+        shell: pwsh
+        run: |
+          Copy-Item "Start Werdens FTP.bat" "dist\WerdensFTP\" -Force
+          Copy-Item README.md, LICENSE "dist\WerdensFTP\" -Force
+          Remove-Item "dist\WerdensFTP\zelftest.txt" -ErrorAction SilentlyContinue
+
+      - name: ZIP maken
+        shell: pwsh
+        run: |
+          $versie = (Select-String -Path engine\versie.py -Pattern 'VERSIE = "([^"]+)"').Matches[0].Groups[1].Value
+          $naam = "WerdensFTP-Windows-$versie.zip"
+          Compress-Archive -Path "dist\WerdensFTP\*" -DestinationPath $naam
+          (Get-FileHash $naam -Algorithm SHA256).Hash.ToLower() + "  " + $naam | Out-File "$naam.sha256" -Encoding ascii
+          "ZIP_NAAM=$naam" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          Get-Content "$naam.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WerdensFTP-Windows
+          path: WerdensFTP-Windows-*.zip*
+          if-no-files-found: error
+
+      - name: Release aanmaken bij een tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" `
+            "${{ env.ZIP_NAAM }}" "${{ env.ZIP_NAAM }}.sha256" `
+            --title "Werdens FTP ${{ github.ref_name }}" `
+            --notes "Windows-pakket. Uitpakken en 'Start Werdens FTP.bat' starten; er is geen Python nodig."

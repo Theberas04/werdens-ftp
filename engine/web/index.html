@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Werdens FTP</title>
+<meta name="werdens-app" content="Werdens FTP|1.0.0|werdens-ftp">
+<link rel="icon" href="/assets/favicon.svg">
+<style>
+  :root{
+    --bg:#f4f7fb; --kaart:#fff; --lijn:#e3eaf4; --tekst:#0f172a; --zacht:#5b6b83;
+    --accent:#2ea3f2; --diep:#1e73be; --groen:#1a9d5f; --rood:#d64545; --oranje:#d98324;
+    --merk:linear-gradient(90deg,#5ff0e8,#2ea3f2,#1e73be);
+    --schaduw:0 1px 2px rgba(15,23,42,.05),0 8px 24px rgba(15,23,42,.06);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tekst);
+       font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  a{color:var(--diep)}
+  h1,h2,h3{margin:0;font-weight:650;letter-spacing:-.01em}
+  .kop{background:var(--kaart);border-bottom:1px solid var(--lijn);padding:14px 22px;
+       display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+  .kop img{height:34px;width:auto;display:block}
+  .kop .naam{font-size:17px;font-weight:700}
+  .kop .tag{font-size:10.5px;letter-spacing:.14em;color:var(--zacht);text-transform:uppercase}
+  .kop .rechts{margin-left:auto;display:flex;align-items:center;gap:10px}
+  .merkstreep{height:3px;background:var(--merk)}
+  nav{display:flex;gap:4px;padding:12px 22px 0;flex-wrap:wrap}
+  nav button{background:none;border:0;padding:9px 14px;border-radius:9px 9px 0 0;cursor:pointer;
+             font-size:14px;color:var(--zacht);font-weight:600}
+  nav button.actief{background:var(--kaart);color:var(--diep);box-shadow:var(--schaduw)}
+  main{padding:18px 22px 60px;max-width:1180px;margin:0 auto}
+  .kaarten{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px}
+  .kaart{background:var(--kaart);border:1px solid var(--lijn);border-radius:14px;padding:16px;
+         box-shadow:var(--schaduw)}
+  .kaart .label{font-size:11.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--zacht)}
+  .kaart .waarde{font-size:25px;font-weight:700;margin-top:6px}
+  .kaart .hint{font-size:12.5px;color:var(--zacht);margin-top:4px}
+  .blok{background:var(--kaart);border:1px solid var(--lijn);border-radius:14px;padding:18px;
+        margin-top:16px;box-shadow:var(--schaduw)}
+  .blok h2{font-size:16px;margin-bottom:12px}
+  .rij{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  .knop{background:var(--accent);color:#fff;border:0;border-radius:9px;padding:9px 15px;
+        font-size:14px;font-weight:600;cursor:pointer}
+  .knop:hover{background:var(--diep)}
+  .knop.zacht{background:#eaf2fb;color:var(--diep)}
+  .knop.zacht:hover{background:#dbe9f9}
+  .knop.gevaar{background:#fdecec;color:var(--rood)}
+  .knop.gevaar:hover{background:#fadada}
+  .knop:disabled{opacity:.5;cursor:not-allowed}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th{text-align:left;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;
+     color:var(--zacht);padding:8px 10px;border-bottom:1px solid var(--lijn)}
+  td{padding:9px 10px;border-bottom:1px solid var(--lijn);vertical-align:middle}
+  tr:last-child td{border-bottom:0}
+  .chip{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600}
+  .chip.aan{background:#e6f7ef;color:var(--groen)}
+  .chip.uit{background:#fdecec;color:var(--rood)}
+  .chip.info{background:#eaf2fb;color:var(--diep)}
+  .chip.grijs{background:#eef2f7;color:var(--zacht)}
+  label{display:block;font-size:13px;font-weight:600;margin-bottom:4px}
+  input,select,textarea{width:100%;padding:9px 11px;border:1px solid var(--lijn);border-radius:9px;
+        font:inherit;background:#fff;color:var(--tekst)}
+  input:focus,select:focus,textarea:focus{outline:2px solid #bfe0fa;border-color:var(--accent)}
+  .veld{margin-bottom:13px}
+  .veldrij{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .veldrij.drie{grid-template-columns:1fr 1fr 1fr}
+  .schakel{display:flex;align-items:center;gap:9px;font-weight:600;font-size:14px}
+  .schakel input{width:17px;height:17px;min-width:17px;flex:none;accent-color:var(--accent)}
+  .muted{color:var(--zacht);font-size:13px}
+  .login{max-width:380px;margin:8vh auto;background:var(--kaart);border:1px solid var(--lijn);
+         border-radius:18px;padding:30px;box-shadow:var(--schaduw);text-align:center}
+  .login img{height:52px;margin-bottom:14px}
+  .login h1{font-size:20px;margin-bottom:4px}
+  .melding{margin-top:12px;padding:10px 13px;border-radius:9px;font-size:13.5px;display:none}
+  .melding.ok{background:#e6f7ef;color:#14663d;display:block}
+  .melding.fout{background:#fdecec;color:#a02626;display:block}
+  .kruimel{font-size:13.5px;color:var(--zacht);margin-bottom:10px;word-break:break-all}
+  .kruimel a{cursor:pointer}
+  .sleepvlak{border:2px dashed var(--lijn);border-radius:12px;padding:20px;text-align:center;
+             color:var(--zacht);margin-bottom:14px}
+  .sleepvlak.over{border-color:var(--accent);background:#f2f9ff;color:var(--diep)}
+  dialog{border:0;border-radius:16px;padding:0;max-width:620px;width:92vw;box-shadow:0 20px 60px rgba(15,23,42,.25)}
+  dialog::backdrop{background:rgba(15,23,42,.42)}
+  .dialoog-kop{padding:16px 20px;border-bottom:1px solid var(--lijn);display:flex;align-items:center}
+  .dialoog-kop h2{font-size:16px;margin:0}
+  .dialoog-kop .sluit{margin-left:auto;background:none;border:0;font-size:22px;cursor:pointer;color:var(--zacht)}
+  .dialoog-lijf{padding:20px}
+  .dialoog-voet{padding:14px 20px;border-top:1px solid var(--lijn);display:flex;gap:10px;justify-content:flex-end}
+  pre.uitnodiging{background:#f7fafd;border:1px solid var(--lijn);border-radius:10px;padding:14px;
+        font-size:13px;white-space:pre-wrap;word-break:break-word;margin:0}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+  @media(max-width:720px){
+    .kop{padding:12px 14px;flex-wrap:wrap;gap:10px}
+    .kop .tag{display:none}
+    /* Op smal: merk op regel 1, statuspil en knop samen op regel 2. Zonder deze
+       regel wordt de pil een smalle toren naast het merk. */
+    .kop .rechts{margin-left:0;flex:1 1 100%;justify-content:space-between}
+    .kop .rechts .chip{flex:1 1 auto;text-align:center}
+    nav{padding:10px 14px 0}main{padding:14px 14px 60px}
+    .veldrij,.veldrij.drie{grid-template-columns:1fr}
+    .verberg-mobiel{display:none}
+  }
+</style>
+</head>
+<body>
+
+<div id="login" style="display:none">
+  <div class="login">
+    <img src="/assets/logo.png" alt="Werdens Media">
+    <h1>Werdens FTP</h1>
+    <div class="muted" style="margin-bottom:18px">Beheerdashboard</div>
+    <div id="loginvelden">
+      <div class="veld"><input id="ww" type="password" placeholder="Beheerderswachtwoord" autocomplete="current-password"></div>
+      <button class="knop" style="width:100%" id="loginKnop">Inloggen</button>
+    </div>
+    <div id="zetvelden" style="display:none">
+      <p class="muted">Er is nog geen beheerderswachtwoord. Kies er nu een (minstens 8 tekens).</p>
+      <div class="veld"><input id="ww1" type="password" placeholder="Nieuw wachtwoord"></div>
+      <div class="veld"><input id="ww2" type="password" placeholder="Nog een keer"></div>
+      <button class="knop" style="width:100%" id="zetKnop">Wachtwoord instellen</button>
+    </div>
+    <div class="melding" id="loginmelding"></div>
+  </div>
+</div>
+
+<div id="app" style="display:none">
+  <div class="kop">
+    <img src="/assets/logo.png" alt="Werdens Media">
+    <div>
+      <div class="naam">Werdens FTP</div>
+      <div class="tag">Werdens Media · FTP-server</div>
+    </div>
+    <div class="rechts">
+      <span class="chip" id="kopStatus">…</span>
+      <button class="knop zacht" id="uitlogKnop">Uitloggen</button>
+    </div>
+  </div>
+  <div class="merkstreep"></div>
+  <nav id="tabs"></nav>
+  <main id="inhoud"></main>
+</div>
+
+<dialog id="dialoog">
+  <div class="dialoog-kop"><h2 id="dlgTitel">Titel</h2>
+    <button class="sluit" onclick="document.getElementById('dialoog').close()">×</button></div>
+  <div class="dialoog-lijf" id="dlgLijf"></div>
+  <div class="dialoog-voet" id="dlgVoet"></div>
+</dialog>
+
+<script>
+"use strict";
+const TABS = [
+  ["overzicht", "Overzicht"], ["accounts", "Accounts"], ["bestanden", "Bestanden"],
+  ["logboek", "Logboek"], ["instellingen", "Instellingen"]
+];
+let huidig = "overzicht";
+let kruimelpad = "/";
+
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+async function api(pad, opties){
+  opties = opties || {};
+  if (opties.json !== undefined){
+    opties.body = JSON.stringify(opties.json); delete opties.json;
+    opties.headers = Object.assign({"Content-Type":"application/json"}, opties.headers||{});
+    opties.method = opties.method || "POST";
+  }
+  const antwoord = await fetch(pad, opties);
+  if (antwoord.status === 401){ toonLogin(); throw new Error("Niet ingelogd"); }
+  const soort = antwoord.headers.get("content-type") || "";
+  const gegevens = soort.includes("json") ? await antwoord.json() : await antwoord.text();
+  if (!antwoord.ok) throw new Error((gegevens && gegevens.fout) || antwoord.status);
+  return gegevens;
+}
+
+function melding(element, tekst, soort){
+  element.className = "melding " + (soort || "ok");
+  element.textContent = tekst;
+  clearTimeout(element._timer);
+  element._timer = setTimeout(() => { element.className = "melding"; }, 4000);
+}
+
+function toonLogin(){
+  document.getElementById("app").style.display = "none";
+  document.getElementById("login").style.display = "block";
+}
+function toonApp(){
+  document.getElementById("login").style.display = "none";
+  document.getElementById("app").style.display = "block";
+  tekenTabs();
+  laad(huidig);
+}
+
+function tekenTabs(){
+  document.getElementById("tabs").innerHTML = TABS.map(([sleutel, naam]) =>
+    `<button data-tab="${sleutel}" class="${sleutel===huidig?"actief":""}">${naam}</button>`).join("");
+  document.querySelectorAll("#tabs button").forEach(knop =>
+    knop.onclick = () => { huidig = knop.dataset.tab; tekenTabs(); laad(huidig); });
+}
+
+function laad(tab){
+  const doel = { overzicht:laadOverzicht, accounts:laadAccounts, bestanden:laadBestanden,
+                 logboek:laadLogboek, instellingen:laadInstellingen }[tab];
+  if (doel) doel();
+}
+
+/* ---------- overzicht ---------- */
+async function laadOverzicht(){
+  const d = await api("/api/status");
+  const s = d.server;
+  document.getElementById("kopStatus").className = "chip " + (s.loopt ? "aan" : "uit");
+  document.getElementById("kopStatus").textContent = s.loopt
+    ? "server aan · poort " + s.poort : "server uit";
+  const kaart = (label, waarde, hint) =>
+    `<div class="kaart"><div class="label">${label}</div><div class="waarde">${waarde}</div>` +
+    (hint ? `<div class="hint">${hint}</div>` : "") + `</div>`;
+  document.getElementById("inhoud").innerHTML = `
+    <div class="rij" style="margin-bottom:14px">
+      <button class="knop" id="startKnop" ${s.loopt?"disabled":""}>Server starten</button>
+      <button class="knop zacht" id="stopKnop" ${s.loopt?"":"disabled"}>Stoppen</button>
+      <button class="knop zacht" id="herstartKnop" ${s.loopt?"":"disabled"}>Herstarten</button>
+      ${s.fout ? `<span class="chip uit">${esc(s.fout)}</span>` : ""}
+    </div>
+    <div class="kaarten">
+      ${kaart("Status", s.loopt ? "Aan" : "Uit", s.sinds ? "sinds " + s.sinds : "niet gestart")}
+      ${kaart("Adres", esc(d.adressen[0] || "—"), "poort " + s.poort)}
+      ${kaart("Beveiliging", s.tls_actief ? (s.tls_verplicht ? "FTPS verplicht" : "FTPS") : "geen TLS",
+              s.tls_actief ? "zelfondertekend certificaat" : "zet FTPS aan bij Instellingen")}
+      ${kaart("Sessies", s.sessies + " / " + s.max_sessies, "passieve poorten " + s.passief)}
+      ${kaart("Ontvangen vandaag", d.statistieken.uploads_vandaag,
+              fmt(d.statistieken.upload_bytes_vandaag) + " binnengekomen")}
+      ${kaart("Ontvangen totaal", d.statistieken.uploads_totaal,
+              fmt(d.statistieken.upload_bytes_totaal) + " in " + d.bestanden + " bestanden")}
+      ${kaart("Accounts", d.accounts, d.anoniem ? "anonieme toegang staat aan" : "geen anonieme toegang")}
+      ${kaart("Schijf vrij", d.vrij_tekst, "map " + esc(d.map))}
+    </div>
+    <div class="blok">
+      <h2>Actieve verbindingen</h2>
+      ${d.sessies.length ? `<table><thead><tr><th>Adres</th><th>Gebruiker</th><th>Map</th>
+        <th class="verberg-mobiel">Bezig</th><th>Sinds</th></tr></thead><tbody>` +
+        d.sessies.map(x => `<tr><td class="mono">${esc(x.ip)}</td><td>${esc(x.gebruiker)}</td>
+          <td class="mono">${esc(x.pad)}</td><td class="verberg-mobiel">${esc(x.bezig||"—")}</td>
+          <td>${esc(x.sinds)}</td></tr>`).join("") + `</tbody></table>`
+        : `<div class="muted">Er is op dit moment niemand verbonden.</div>`}
+    </div>
+    <div class="blok">
+      <h2>Laatste activiteit</h2>
+      <div id="laatsteLog"></div>
+    </div>`;
+  document.getElementById("startKnop").onclick = async () => {
+    const r = await api("/api/server/start", {json:{}});
+    if (!r.ok) alert("Starten mislukt: " + (r.fout || "onbekende fout"));
+    laadOverzicht();
+  };
+  document.getElementById("stopKnop").onclick = async () => {
+    await api("/api/server/stop", {json:{}}); laadOverzicht();
+  };
+  document.getElementById("herstartKnop").onclick = async () => {
+    const r = await api("/api/server/herstart", {json:{}});
+    if (!r.ok) alert("Herstarten mislukt: " + (r.fout || "onbekende fout"));
+    laadOverzicht();
+  };
+  const log = await api("/api/logboek?aantal=8");
+  document.getElementById("laatsteLog").innerHTML = logTabel(log.gebeurtenissen);
+}
+function fmt(n){ n = Number(n)||0; const e = ["B","kB","MB","GB","TB"]; let i = 0;
+  while (n >= 1024 && i < e.length-1){ n /= 1024; i++; }
+  return (i === 0 ? n : n.toFixed(1)) + " " + e[i]; }
+
+/* ---------- accounts ---------- */
+async function laadAccounts(){
+  const d = await api("/api/accounts");
+  document.getElementById("inhoud").innerHTML = `
+    <div class="rij" style="margin-bottom:14px">
+      <button class="knop" id="nieuwAccount">Nieuw account</button>
+      <span class="muted">Elk account krijgt een eigen map; anderen zien die bestanden niet.</span>
+    </div>
+    <div class="blok">
+      <table><thead><tr><th>Gebruiker</th><th>Type</th><th>Rechten</th>
+        <th class="verberg-mobiel">Bestanden</th><th>Status</th>
+        <th class="verberg-mobiel">Laatste login</th><th></th></tr></thead><tbody>
+      ${d.accounts.map(a => `<tr>
+        <td><strong>${esc(a.naam)}</strong>${a.notitie?`<div class="muted">${esc(a.notitie)}</div>`:""}</td>
+        <td><span class="chip info">${esc(a.type)}</span></td>
+        <td class="mono">${esc(a.rechten_effectief)}</td>
+        <td class="verberg-mobiel">${a.bestanden} · ${esc(a.grootte)}</td>
+        <td><span class="chip ${a.aan?"aan":"uit"}">${a.aan?"actief":"uit"}</span></td>
+        <td class="verberg-mobiel muted">${esc(a.laatste_login||"nooit")}</td>
+        <td class="rij">
+          <button class="knop zacht" data-uitnodiging="${esc(a.naam)}">Uitnodiging</button>
+          <button class="knop zacht" data-bewerken="${esc(a.naam)}">Bewerken</button>
+          <button class="knop gevaar" data-verwijderen="${esc(a.naam)}">Verwijderen</button>
+        </td></tr>`).join("")}
+      </tbody></table>
+      ${d.accounts.length ? "" : `<div class="muted">Nog geen accounts. Maak er een aan om iemand toegang te geven.</div>`}
+    </div>`;
+  document.getElementById("nieuwAccount").onclick = () => accountDialoog(null);
+  document.querySelectorAll("[data-bewerken]").forEach(k =>
+    k.onclick = () => accountDialoog(d.accounts.find(a => a.naam === k.dataset.bewerken)));
+  document.querySelectorAll("[data-verwijderen]").forEach(k =>
+    k.onclick = async () => {
+      if (!confirm("Account " + k.dataset.verwijderen + " verwijderen? De bestanden blijven staan.")) return;
+      await api("/api/accounts/" + encodeURIComponent(k.dataset.verwijderen), {method:"DELETE"});
+      laadAccounts();
+    });
+  document.querySelectorAll("[data-uitnodiging]").forEach(k =>
+    k.onclick = async () => {
+      const r = await api("/api/accounts/" + encodeURIComponent(k.dataset.uitnodiging) + "/uitnodiging",
+                          {json:{}});
+      dialoog("Uitnodiging voor " + k.dataset.uitnodiging,
+        `<pre class="uitnodiging">${esc(r.tekst)}</pre>
+         <div class="muted" style="margin-top:10px">Kopieer deze tekst en stuur hem naar de verzender.</div>`,
+        [["Kopiëren", async () => { await navigator.clipboard.writeText(r.tekst); }, "knop"]]);
+    });
+}
+
+function accountDialoog(account){
+  const nieuw = !account;
+  dialoog(nieuw ? "Nieuw account" : "Account " + account.naam, `
+    <div class="veldrij">
+      <div class="veld"><label>Gebruikersnaam</label>
+        <input id="acNaam" value="${esc(account?account.naam:"")}" ${nieuw?"":"disabled"}></div>
+      <div class="veld"><label>Type</label>
+        <select id="acType">
+          ${["volledig","uploaden","lezen"].map(t =>
+            `<option value="${t}" ${account&&account.type===t?"selected":""}>${t}</option>`).join("")}
+        </select></div>
+    </div>
+    <div class="veld"><label>${nieuw?"Wachtwoord":"Nieuw wachtwoord (leeg laten = ongewijzigd)"}</label>
+      <input id="acWw" type="text" placeholder="${nieuw?"minstens 6 tekens":"laat leeg om te behouden"}"></div>
+    <div class="veld"><label>Notitie (voor uzelf)</label>
+      <input id="acNotitie" value="${esc(account?account.notitie:"")}" placeholder="bijv. leverancier Jan"></div>
+    <div class="veldrij drie">
+      <div class="veld"><label>Max. verbindingen (0 = onbeperkt)</label>
+        <input id="acMax" type="number" min="0" value="${account?account.max_verbindingen:0}"></div>
+      <div class="veld"><label>Max. ruimte in MB (0 = onbeperkt)</label>
+        <input id="acMb" type="number" min="0" value="${account?account.max_mb:0}"></div>
+      <div class="veld"><label>Snelheid kB/s (0 = onbeperkt)</label>
+        <input id="acKbs" type="number" min="0" value="${account?account.snelheid_kbs:0}"></div>
+    </div>
+    <div class="veld"><label class="schakel"><input type="checkbox" id="acAan"
+      ${!account||account.aan?"checked":""}> Account is actief</label></div>
+    <div class="muted">Type <strong>uploaden</strong>: mag bestanden plaatsen maar niet downloaden of
+      verwijderen — bedoeld voor mensen die iets naar u toe sturen. Type <strong>lezen</strong>:
+      alleen bekijken en downloaden.</div>`,
+    [["Opslaan", async () => {
+      const naam = document.getElementById("acNaam").value.trim();
+      if (!naam){ alert("Vul een gebruikersnaam in."); return; }
+      await api("/api/accounts", {json:{
+        naam, type:document.getElementById("acType").value,
+        wachtwoord:document.getElementById("acWw").value,
+        notitie:document.getElementById("acNotitie").value,
+        max_verbindingen:document.getElementById("acMax").value,
+        max_mb:document.getElementById("acMb").value,
+        snelheid_kbs:document.getElementById("acKbs").value,
+        aan:document.getElementById("acAan").checked }});
+      document.getElementById("dialoog").close(); laadAccounts();
+    }, "knop"]]);
+}
+
+/* ---------- bestanden ---------- */
+async function laadBestanden(){
+  const d = await api("/api/bestanden?pad=" + encodeURIComponent(kruimelpad));
+  document.getElementById("inhoud").innerHTML = `
+    <div class="sleepvlak" id="sleepvlak">Sleep bestanden hierheen om ze in de FTP-map te zetten,
+      of <button class="knop zacht" id="kiesKnop" style="margin-left:6px">kies een bestand</button>
+      <input type="file" id="bestandKiezer" multiple style="display:none">
+      <button class="knop zacht" id="mapKnop" style="margin-left:6px">Nieuwe map</button></div>
+    <div class="blok">
+      <div class="kruimel" id="kruimel"></div>
+      <table><thead><tr><th>Naam</th><th>Grootte</th>
+        <th class="verberg-mobiel">Gewijzigd</th><th></th></tr></thead><tbody>
+      ${d.rijen.map(r => `<tr>
+        <td>${r.map
+          ? `<a data-map="${esc(r.pad)}" style="cursor:pointer">📁 ${esc(r.naam)}</a>`
+          : `📄 ${esc(r.naam)}`}</td>
+        <td>${esc(r.grootte_tekst)}</td>
+        <td class="verberg-mobiel muted">${esc(r.gewijzigd)}</td>
+        <td class="rij">
+          ${r.map ? "" : `<a class="knop zacht" href="/api/bestanden/download?pad=${encodeURIComponent(r.pad)}">Downloaden</a>`}
+          <button class="knop gevaar" data-weg="${esc(r.pad)}">Verwijderen</button>
+        </td></tr>`).join("")}
+      </tbody></table>
+      ${d.rijen.length ? "" : `<div class="muted">Deze map is leeg.</div>`}
+    </div>`;
+  tekenKruimel(d.pad);
+  document.querySelectorAll("[data-map]").forEach(a =>
+    a.onclick = () => { kruimelpad = a.dataset.map; laadBestanden(); });
+  document.querySelectorAll("[data-weg]").forEach(k =>
+    k.onclick = async () => {
+      if (!confirm("Verwijderen: " + k.dataset.weg + "?")) return;
+      await api("/api/bestanden?pad=" + encodeURIComponent(k.dataset.weg), {method:"DELETE"});
+      laadBestanden();
+    });
+  const vlak = document.getElementById("sleepvlak");
+  const kiezer = document.getElementById("bestandKiezer");
+  document.getElementById("kiesKnop").onclick = () => kiezer.click();
+  kiezer.onchange = () => uploadBestanden(kiezer.files);
+  ["dragenter","dragover"].forEach(naam => vlak.addEventListener(naam, e => {
+    e.preventDefault(); vlak.classList.add("over"); }));
+  ["dragleave","drop"].forEach(naam => vlak.addEventListener(naam, e => {
+    e.preventDefault(); vlak.classList.remove("over"); }));
+  vlak.addEventListener("drop", e => uploadBestanden(e.dataTransfer.files));
+  document.getElementById("mapKnop").onclick = async () => {
+    const naam = prompt("Naam van de nieuwe map:");
+    if (!naam) return;
+    await api("/api/bestanden/map", {json:{pad:kruimelpad, naam}});
+    laadBestanden();
+  };
+}
+function tekenKruimel(pad){
+  const delen = pad.split("/").filter(Boolean);
+  let opgebouwd = "";
+  let html = `<a data-kruimel="/">FTP-map</a>`;
+  delen.forEach(deel => {
+    opgebouwd += "/" + deel;
+    html += ` / <a data-kruimel="${esc(opgebouwd)}">${esc(deel)}</a>`;
+  });
+  document.getElementById("kruimel").innerHTML = html;
+  document.querySelectorAll("[data-kruimel]").forEach(a =>
+    a.onclick = () => { kruimelpad = a.dataset.kruimel; laadBestanden(); });
+}
+async function uploadBestanden(bestanden){
+  for (const bestand of bestanden){
+    await fetch("/api/bestanden/upload?pad=" + encodeURIComponent(kruimelpad) +
+                "&naam=" + encodeURIComponent(bestand.name),
+                {method:"POST", body:bestand});
+  }
+  laadBestanden();
+}
+
+/* ---------- logboek ---------- */
+function logTabel(gebeurtenissen){
+  if (!gebeurtenissen.length) return `<div class="muted">Nog geen gebeurtenissen.</div>`;
+  const namen = {verbinding:"verbinding",login:"ingelogd",login_fout:"mislukte login",
+    upload:"upload",download:"download",verwijder:"verwijderd",map:"wijziging",
+    hernoem:"hernoemd",geweigerd:"geweigerd",verbinding_weg:"verbinding weg"};
+  return `<table><thead><tr><th>Tijd</th><th>Gebeurtenis</th><th>Gebruiker</th>
+    <th class="verberg-mobiel">Adres</th><th>Bestand</th>
+    <th class="verberg-mobiel">Grootte</th></tr></thead><tbody>` +
+    gebeurtenissen.map(g => `<tr>
+      <td class="mono">${esc(g.tijd)}</td>
+      <td><span class="chip ${g.soort==="upload"?"aan":(g.soort==="geweigerd"||g.soort==="login_fout")?"uit":"grijs"}">${esc(namen[g.soort]||g.soort)}</span></td>
+      <td>${esc(g.gebruiker||"—")}</td>
+      <td class="verberg-mobiel mono">${esc(g.ip||"—")}</td>
+      <td class="mono">${esc(g.pad||g.bericht||"")}</td>
+      <td class="verberg-mobiel">${g.bytes?fmt(g.bytes):""}</td></tr>`).join("") +
+    `</tbody></table>`;
+}
+async function laadLogboek(){
+  const d = await api("/api/logboek?aantal=300");
+  document.getElementById("inhoud").innerHTML = `
+    <div class="rij" style="margin-bottom:14px">
+      <button class="knop zacht" id="verversLog">Verversen</button>
+      <button class="knop gevaar" id="wisLog">Logboek wissen</button>
+      <span class="muted">Laatste 300 gebeurtenissen.</span>
+    </div>
+    <div class="blok" id="logBlok">${logTabel(d.gebeurtenissen)}</div>`;
+  document.getElementById("verversLog").onclick = laadLogboek;
+  document.getElementById("wisLog").onclick = async () => {
+    if (!confirm("Het hele logboek wissen?")) return;
+    await api("/api/logboek", {json:{}}); laadLogboek();
+  };
+}
+
+/* ---------- instellingen ---------- */
+async function laadInstellingen(){
+  const i = await api("/api/instellingen");
+  const aan = (k, label, hint) => `<div class="veld"><label class="schakel">
+    <input type="checkbox" id="${k}" ${i[k]?"checked":""}> ${label}</label>
+    ${hint?`<div class="muted" style="margin-left:26px">${hint}</div>`:""}</div>`;
+  const veld = (k, label, soort, hint) => `<div class="veld"><label>${label}</label>
+    <input id="${k}" type="${soort||"text"}" value="${esc(i[k])}">
+    ${hint?`<div class="muted">${hint}</div>`:""}</div>`;
+  document.getElementById("inhoud").innerHTML = `
+    <div class="blok">
+      <h2>Netwerk</h2>
+      <div class="veldrij">
+        ${veld("server_naam","Servernaam die de client ziet")}
+        ${veld("poort","FTP-poort","number","Standaard is 21; hier 2121 omdat dat zonder beheerdersrechten werkt.")}
+      </div>
+      <div class="veldrij">
+        ${veld("bind","Luisteradres","text","0.0.0.0 = alle netwerkkaarten")}
+        ${veld("extern_adres","Extern adres (voor NAT)","text","Laat leeg op een eigen netwerk; vul uw publieke adres in als de server achter een router staat.")}
+      </div>
+      <div class="veldrij">
+        ${veld("passief_van","Passieve poort van","number")}
+        ${veld("passief_tot","Passieve poort tot","number")}
+      </div>
+      <div class="muted">Zet deze poortrange ook open in uw router, anders kunnen clients in passieve
+        modus geen bestanden uitwisselen.</div>
+    </div>
+    <div class="blok">
+      <h2>Limieten</h2>
+      <div class="veldrij drie">
+        ${veld("max_sessies","Max. gelijktijdige verbindingen","number")}
+        ${veld("max_per_ip","Max. per adres","number")}
+        ${veld("max_inlogpogingen","Max. inlogpogingen","number")}
+      </div>
+      <div class="veldrij drie">
+        ${veld("timeout_login","Timeout inloggen (s)","number")}
+        ${veld("timeout_idle","Timeout stilte (s)","number")}
+        ${veld("timeout_data","Timeout gegevens (s)","number")}
+      </div>
+      <div class="veldrij">
+        ${veld("snelheid_kbs","Snelheidslimiet kB/s (0 = onbeperkt)","number")}
+        ${veld("max_bestandsgrootte_mb","Max. bestandsgrootte in MB (0 = onbeperkt)","number")}
+      </div>
+    </div>
+    <div class="blok">
+      <h2>Beveiliging</h2>
+      ${aan("ftps","FTPS aanbieden (FTP over TLS)","Er wordt automatisch een eigen certificaat gemaakt; FileZilla vraagt eenmalig om het te accepteren.")}
+      ${aan("tls_verplicht","TLS verplicht stellen","Onversleutelde verbindingen worden geweigerd.")}
+      <div class="veld"><label>Minimale TLS-versie</label>
+        <select id="tls_min">
+          <option value="TLSv1.2" ${i.tls_min==="TLSv1.2"?"selected":""}>TLS 1.2</option>
+          <option value="TLSv1.3" ${i.tls_min==="TLSv1.3"?"selected":""}>TLS 1.3</option>
+        </select></div>
+      ${aan("overschrijven","Bestaande bestanden mogen overschreven worden")}
+      ${aan("verborgen_bestanden","Bestanden die met een punt beginnen tonen")}
+      <div class="veld"><label>Geblokkeerde bestandstypen</label>
+        <textarea id="blokkeer_patronen" rows="5">${esc(i.blokkeer_patronen)}</textarea>
+        <div class="muted">Eén patroon per regel, bijvoorbeeld <span class="mono">*.exe</span>.
+          Deze bestanden kunnen niet geüpload of gedownload worden.</div></div>
+      <div class="veldrij">
+        <div class="veld"><label>Alleen toegang vanaf (leeg = overal vandaan)</label>
+          <textarea id="toegang_allow" rows="3">${esc(i.toegang_allow)}</textarea>
+          <div class="muted">Adressen of netwerken, bijvoorbeeld <span class="mono">192.168.1.0/24</span>.</div></div>
+        <div class="veld"><label>Toegang weigeren vanaf</label>
+          <textarea id="toegang_deny" rows="3">${esc(i.toegang_deny)}</textarea>
+          <div class="muted">Weigeren gaat altijd voor.</div></div>
+      </div>
+    </div>
+    <div class="blok">
+      <h2>Anonieme toegang</h2>
+      ${aan("anoniem","Anonieme FTP toestaan","Iedereen kan inloggen met de gebruikersnaam <span class='mono'>anonymous</span> en een willekeurig e-mailadres als wachtwoord.")}
+      <div class="veldrij">
+        ${veld("anoniem_map","Map voor anonieme bestanden")}
+      </div>
+      <div class="veld"><label>Welkomstbericht voor anonieme bezoekers</label>
+        <textarea id="anoniem_welkom" rows="2">${esc(i.anoniem_welkom)}</textarea></div>
+    </div>
+    <div class="blok">
+      <h2>Berichten</h2>
+      <div class="veld"><label>Welkomstbericht bij inloggen</label>
+        <textarea id="welkom" rows="2">${esc(i.welkom)}</textarea></div>
+      <div class="veld"><label>Bericht bij het wisselen van map</label>
+        <textarea id="welkom_map" rows="2">${esc(i.welkom_map)}</textarea></div>
+      <div class="veldrij">
+        ${veld("afscheid","Bericht bij afsluiten")}
+        ${veld("weiger_bericht","Bericht bij weigering")}
+      </div>
+    </div>
+    <div class="blok">
+      <h2>Beheerdashboard</h2>
+      <div class="veldrij">
+        ${veld("beheer_poort","Poort van dit dashboard","number")}
+        ${veld("beheer_bind","Luisteradres van dit dashboard")}
+      </div>
+      <div class="veld"><label>Nieuw beheerderswachtwoord (leeg laten = ongewijzigd)</label>
+        <input id="nieuw_wachtwoord" type="password" placeholder="minstens 8 tekens"></div>
+      <div class="muted">FTP-map op schijf: <span class="mono">${esc(i.map)}</span>
+        — poortwijzigingen van het dashboard gaan in na een herstart van de app.</div>
+    </div>
+    <div class="rij" style="margin-top:16px">
+      <button class="knop" id="opslaanKnop">Instellingen opslaan</button>
+      <span class="melding" id="instMelding"></span>
+    </div>`;
+  document.getElementById("opslaanKnop").onclick = async () => {
+    const sleutels = ["server_naam","poort","bind","extern_adres","passief_van","passief_tot",
+      "max_sessies","max_per_ip","max_inlogpogingen","timeout_login","timeout_idle","timeout_data",
+      "snelheid_kbs","max_bestandsgrootte_mb","tls_min","blokkeer_patronen","toegang_allow",
+      "toegang_deny","anoniem_map","anoniem_welkom","welkom","welkom_map","afscheid",
+      "weiger_bericht","beheer_poort","beheer_bind"];
+    const gegevens = {};
+    sleutels.forEach(k => { const el = document.getElementById(k); if (el) gegevens[k] = el.value; });
+    ["ftps","tls_verplicht","overschrijven","verborgen_bestanden","anoniem"].forEach(k =>
+      gegevens[k] = document.getElementById(k).checked);
+    const ww = document.getElementById("nieuw_wachtwoord").value;
+    if (ww) gegevens.nieuw_wachtwoord = ww;
+    const r = await api("/api/instellingen", {method:"PUT", json:gegevens});
+    melding(document.getElementById("instMelding"),
+      r.server_herstart ? "Opgeslagen — de FTP-server is opnieuw gestart." : "Opgeslagen.", "ok");
+  };
+}
+
+/* ---------- dialoog en opstarten ---------- */
+function dialoog(titel, inhoud, knoppen){
+  document.getElementById("dlgTitel").textContent = titel;
+  document.getElementById("dlgLijf").innerHTML = inhoud;
+  const voet = document.getElementById("dlgVoet");
+  voet.innerHTML = "";
+  (knoppen||[]).forEach(([label, actie, klasse]) => {
+    const knop = document.createElement("button");
+    knop.className = klasse || "knop zacht";
+    knop.textContent = label;
+    knop.onclick = actie;
+    voet.appendChild(knop);
+  });
+  const sluit = document.createElement("button");
+  sluit.className = "knop zacht"; sluit.textContent = "Sluiten";
+  sluit.onclick = () => document.getElementById("dialoog").close();
+  voet.appendChild(sluit);
+  document.getElementById("dialoog").showModal();
+}
+
+document.getElementById("loginKnop").onclick = async () => {
+  const veld = document.getElementById("loginmelding");
+  try {
+    await api("/api/login", {json:{wachtwoord:document.getElementById("ww").value}});
+    toonApp();
+  } catch (fout){ melding(veld, "Inloggen mislukt: " + fout.message, "fout"); }
+};
+document.getElementById("ww").addEventListener("keydown", e => {
+  if (e.key === "Enter") document.getElementById("loginKnop").click(); });
+document.getElementById("zetKnop").onclick = async () => {
+  const veld = document.getElementById("loginmelding");
+  const een = document.getElementById("ww1").value, twee = document.getElementById("ww2").value;
+  if (een !== twee){ melding(veld, "De twee wachtwoorden zijn niet gelijk.", "fout"); return; }
+  try {
+    await api("/api/wachtwoord/instellen", {json:{wachtwoord:een}});
+    toonApp();
+  } catch (fout){ melding(veld, "Instellen mislukt: " + fout.message, "fout"); }
+};
+document.getElementById("uitlogKnop").onclick = async () => {
+  await api("/api/logout", {json:{}}); toonLogin();
+};
+
+(async function start(){
+  try {
+    const status = await api("/api/status");
+    toonApp();
+  } catch (fout){
+    toonLogin();
+    try {
+      const s = await (await fetch("/api/status")).json();
+      if (s && s.wachtwoord_ingesteld === false){
+        document.getElementById("loginvelden").style.display = "none";
+        document.getElementById("zetvelden").style.display = "block";
+      }
+    } catch (e){}
+  }
+})();
+</script>
+</body>
+</html>
