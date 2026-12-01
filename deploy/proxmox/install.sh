@@ -26,8 +26,10 @@ controleer_modules() {
   [ -s "$map/main.py" ] || return 0
   for m in $(grep -oE '^from engine[a-z_.]* import|^from engine\.[a-z_]+ import' "$map/main.py" \
       | sed 's/^from //; s/ import.*//' | sort -u); do
-    local pad="$map/${m//./\/}.py"
-    [ -s "$pad" ] || die "main.py importeert $m, maar $pad ontbreekt in de download."
+    # `engine` is een pakket (map met __init__.py), `engine.opslag` een module.
+    local basis="$map/${m//./\/}"
+    if [ -f "$basis.py" ] || [ -f "$basis/__init__.py" ]; then continue; fi
+    die "main.py importeert $m, maar $basis.py of $basis/__init__.py ontbreekt in de download."
   done
 }
 
