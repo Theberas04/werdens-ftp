@@ -163,14 +163,27 @@ Alles hieronder is zelf geschreven op de standaardbibliotheek. Het FTP-protocol 
 - **Toegangslijst op IP en netwerk**: alleen toestaan vanaf (bijv. `192.168.1.0/24`) en weigeren vanaf
 - **Blokkeerlijst van bestandstypen** (`*.exe`, `*.bat` …) — die kunnen niet omhoog of omlaag
 - Maximale bestandsgrootte, **ruimtelimiet per account in MB**, en een **snelheidslimiet in kB/s**
+- **Rechten per map**: beperk per map wat er mag, ongeacht de rechten van het account
+  (bijvoorbeeld een inkomende map die alleen-lezen wordt zodra u hem hebt verwerkt)
+- **Extra servers**: een tweede of derde FTP-poort met een eigen hoofdmap en eigen
+  welkomsttekst — bijvoorbeeld een aparte poort voor klanten
 - Overschrijven van bestaande bestanden aan of uit
 - Bestanden die met een punt beginnen wel of niet tonen
+
+### Inleveren zonder FTP
+- **Publieke inleverpagina**: een eigen poort waarop iemand in de browser bestanden sleept,
+  met een persoonlijke link per account — geen FileZilla en geen installatie nodig
+- Bedoeld om door een **Cloudflare Tunnel** naar buiten te hangen, zodat uw IP-adres
+  verborgen blijft (zie [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md))
+- Per link maximaal 120 uploads per uur, en dezelfde blokkade- en ruimtelimieten als via FTP
 
 ### Beheer
 - Nederlandstalig webdashboard op de standaardbibliotheek, met inlog met beheerderswachtwoord
 - Accounts beheren, wachtwoorden laten genereren, accounts aan- en uitzetten
 - Bestandsbeheer: bladeren, uploaden (ook slepen en neerzetten), downloaden, verwijderen, mappen maken
-- **Logboek** van verbindingen, logins, mislukte logins, uploads, downloads, verwijderingen en weigeringen
+- **Logboek** van verbindingen, logins, mislukte logins, uploads, downloads, verwijderingen en
+  weigeringen, met desgewenst de **hostnaam** van de bezoeker (reverse-DNS)
+- **Rechten wijzigen** in de bestandsbrowser, zoals met `chmod` (eigenaar, groep, overige)
 - Statistieken: wat er vandaag en in totaal is binnengekomen, schijfruimte, actieve verbindingen
 - Server starten, stoppen en herstarten vanuit het dashboard
 - Welkomstberichten instellen die de client te zien krijgt
@@ -199,10 +212,11 @@ Tom vroeg om te kijken wat Webmin's FTP-beheer (de ProFTPD-module) doet en dat n
 | Overschrijven toestaan | ja | |
 | Rechten per commando | ja | accounttypen plus eigen rechtenletters |
 | Eigen FTP-accounts in plaats van systeemgebruikers | ja | bewuste keuze: geen koppeling met OS-accounts |
-| Virtual servers (meerdere servers op één machine) | nee | één server met meerdere accounts is hier genoeg |
+| Virtual servers (extra servers op één machine) | ja | extra poort met eigen hoofdmap en welkomsttekst |
+| Per-map instellingen (`.ftpaccess`) | ja | rechten per map, langste pad wint |
+| Rechten (chmod) wijzigen in de bestandsbeheerder | ja | in de bestandsbrowser van het dashboard |
+| Reverse-DNS-lookups in het logboek | ja | uitschakelbaar; namen worden gecachet |
 | Upload/download-ratio's | nee | dit is een inleverpunt, geen distributieserver |
-| Per-map instellingen (`.ftpaccess`) | nee | één FTP-map met een map per account |
-| Ident- en reverse-DNS-lookups | nee | vertraagt alleen maar en is hier niet nodig |
 | FXP (server-naar-server) toegestaan | nee | bewust dicht: dat is een bekend beveiligingsrisico |
 | Koppeling met PAM, LDAP of systeemgroepen | nee | de app beheert zijn eigen accounts |
 
@@ -238,10 +252,15 @@ deploy/
 scripts/
   shoot.py                 schermafbeeldingen maken van het dashboard
   neem-demo-op.mjs         demo-video opnemen via het DevTools-protocol
-test/test_engine.py        34 tests
+test/test_engine.py        63 tests
 ```
 
 Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is geen vergetelheid: de app draait op een kale `python3`.
+
+### Verder lezen
+
+- [docs/nas-koppelen.md](docs/nas-koppelen.md) — de opslag op een NAS zetten (Windows, Proxmox-LXC, NFS en SMB)
+- [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md) — uw IP-adres verbergen met een Cloudflare Tunnel
 
 ### Poorten
 
@@ -250,6 +269,7 @@ Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is ge
 | 2121 | FTP (21 kan ook, vraagt anders beheerdersrechten) | Instellingen → Netwerk |
 | 60000–60010 | passieve gegevensverbinding | Instellingen → Netwerk |
 | 8081 | beheerdashboard | Instellingen → Beheerdashboard |
+| 8082 | publieke inleverpagina | Instellingen → Inleverpagina |
 
 ---
 
@@ -259,7 +279,7 @@ Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is ge
 python3 -m unittest discover -s test -v
 ```
 
-34 tests, waaronder: uploaden en downloaden over gewoon FTP, over FTPS, actieve modus, hervatten vanaf een byte, MLSD- en LIST-lijsten, rechten per accounttype, paden buiten de map, de blokkadelijst, de toegangslijst, te veel inlogpogingen, en of het dashboard-script wel compileert.
+63 tests, waaronder: uploaden en downloaden over gewoon FTP, over FTPS, actieve modus, hervatten vanaf een byte, MLSD- en LIST-lijsten, rechten per accounttype, paden buiten de map, de blokkadelijst, de toegangslijst, te veel inlogpogingen, en of het dashboard-script wel compileert.
 
 Daarnaast is er een **zelfproef** die het hele pakket van begin tot eind doorloopt — precies wat er in de Windows-CI gebeurt, zodat een groen CI-vinkje betekent dat het gebouwde `.exe` echt werkt:
 

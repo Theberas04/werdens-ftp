@@ -1,0 +1,23 @@
+# Cloudflare Tunnel voor de inleverpagina van Werdens FTP.
+#
+# Zet dit bestand als /etc/cloudflared/config.yml en start de dienst:
+#   cloudflared service install
+#   systemctl enable --now cloudflared
+#
+# Vul hieronder uw tunnel-id en uw eigen hostnaam in.
+
+tunnel: VERVANG-DIT-DOOR-UW-TUNNEL-ID
+credentials-file: /root/.cloudflared/VERVANG-DIT-DOOR-UW-TUNNEL-ID.json
+
+# Alleen de inleverpagina gaat naar buiten. Het beheerdashboard (8081) en de
+# FTP-poort staan hier bewust niet in.
+ingress:
+  - hostname: inleveren.uwdomein.nl
+    service: http://127.0.0.1:8082
+    originRequest:
+      connectTimeout: 30s
+      # Uploads mogen wat langer duren dan een gewone pagina.
+      noTLSVerify: false
+
+  # Alles wat niet matcht wordt geweigerd, in plaats van stilletjes doorgestuurd.
+  - service: http_status:404

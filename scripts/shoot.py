@@ -123,6 +123,25 @@ def main() -> int:
             b.schermafbeelding(pad)
             print("%s.png (overflow %s, blokken %s)" % (tab, overflow, leeg))
 
+        # --- instellingen, doorgescrold naar opslag en tunnel ------------------
+        b.js("document.querySelector('#tabs button[data-tab=\"instellingen\"]').click()")
+        b.wacht(1.2)
+        b.js("(() => { const k = Array.from(document.querySelectorAll('h2'))"
+             ".find(h => h.textContent.includes('Opslaglocatie'));"
+             " if (!k) return; const blok = k.closest('.blok') || k;"
+             " window.scrollTo(0, blok.getBoundingClientRect().top + window.scrollY - 118); })()")
+        b.wacht(0.8)
+        b.schermafbeelding(os.path.join(argumenten.uit, "instellingen-opslag.png"))
+        print("instellingen-opslag.png")
+        b.js("(() => { const k = Array.from(document.querySelectorAll('h2'))"
+             ".find(h => h.textContent.includes('Rechten per map'));"
+             " if (!k) return; const blok = k.closest('.blok') || k;"
+             " window.scrollTo(0, blok.getBoundingClientRect().top + window.scrollY - 118); })()")
+        b.wacht(0.8)
+        b.schermafbeelding(os.path.join(argumenten.uit, "instellingen-rechten.png"))
+        print("instellingen-rechten.png")
+        b.js("window.scrollTo(0,0)")
+
         # --- bestanden binnen een map met inhoud ------------------------------
         b.js("document.querySelector('#tabs button[data-tab=\"bestanden\"]').click()")
         b.wacht(1.2)
@@ -131,6 +150,21 @@ def main() -> int:
         b.wacht(1.4)
         b.schermafbeelding(os.path.join(argumenten.uit, "bestanden-map.png"))
         print("bestanden-map.png")
+
+        # --- de publieke inleverpagina ---------------------------------------
+        link = b.js("(async () => { const r = await api('/api/accounts');"
+                    " const a = r.accounts.find(x => x.inleverlink);"
+                    " return a ? a.inleverlink : null; })()")
+        if link:
+            lokaal = link.replace("https://", "http://") if "://" in link else link
+            b.call("Page.navigate", url=lokaal)
+            b.wacht(1.6)
+            b.schermafbeelding(os.path.join(argumenten.uit, "inleverpagina.png"))
+            print("inleverpagina.png (%s)" % lokaal)
+            b.call("Page.navigate", url=argumenten.basis + "/")
+            b.wacht(1.8)
+        else:
+            problemen.append("geen inleverlink gevonden voor de schermafbeelding")
 
         # --- mobiel -----------------------------------------------------------
         stel_venster_in(390, 844, 2, True)

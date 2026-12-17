@@ -19,6 +19,9 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -460,6 +463,344 @@ class DashboardHTTPTests(unittest.TestCase):
         antwoord.read()
         self.assertEqual(antwoord.status, 401)
         verbinding.close()
+
+
+class InleverTests(unittest.TestCase):
+    """De publieke inleverpagina: uploaden met een persoonlijke link."""
+
+    @classmethod
+    def setUpClass(cls):
+        from engine.inleveren import InleverServer
+        cls.map = tempfile.mkdtemp(prefix="werdens-ftp-inlever-")
+        cls.opslag = opslag.Opslag(os.path.join(cls.map, "data"))
+        cls.opslag.bewaar_instellingen({
+            "poort": vrije_poort(), "bind": "127.0.0.1",
+            "passief_van": vrije_poort(), "publieke_poort": 0, "publieke_bind": "127.0.0.1",
+            "inleveren_aan": True, "blokkeer_patronen": "*.exe",
+            "beheer_wachtwoord_hash": opslag.hash_wachtwoord("beheer-wachtwoord"),
+        })
+        cls.opslag.bewaar_account({"naam": "zender", "type": "uploaden"}, "zend1234")
+        cls.opslag.bewaar_account({"naam": "kijker", "type": "lezen"}, "lees1234")
+        cls.server = InleverServer(cls.opslag)
+        assert cls.server.start(), "inleverserver startte niet"
+        cls.poort = cls.server.poort
+        cls.token = cls.opslag.token_van("zender")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.stop()
+        cls.opslag.sluit()
+        shutil.rmtree(cls.map, ignore_errors=True)
+
+    def upload(self, token, naam, inhoud):
+        import urllib.error
+        verzoek = urllib.request.Request(
+            "http://127.0.0.1:%d/api/inleveren/%s?naam=%s" % (self.poort, token,
+                                                              urllib.parse.quote(naam)),
+            data=inhoud, method="POST")
+        try:
+            with urllib.request.urlopen(verzoek, timeout=10) as antwoord:
+                return antwoord.status, json.loads(antwoord.read().decode("utf-8"))
+        except urllib.error.HTTPError as fout:
+            return fout.code, json.loads(fout.read().decode("utf-8"))
+
+    def test_01_pagina_laadt(self):
+        with urllib.request.urlopen(
+                "http://127.0.0.1:%d/inleveren/%s" % (self.poort, self.token), timeout=10) as a:
+            pagina = a.read().decode("utf-8")
+        self.assertEqual(a.status, 200)
+        self.assertIn("Bestanden inleveren", pagina)
+        self.assertIn("Werdens Media", pagina)
+        self.assertNotIn("Beheerdashboard", pagina)
+
+    def test_02_upload_werkt(self):
+        status, gegevens = self.upload(self.token, "proef.txt", b"hallo")
+        self.assertEqual(status, 200, gegevens)
+        self.assertTrue(gegevens["ok"])
+        home = self.opslag.home_van(self.opslag.zoek_account("zender"))
+        with open(os.path.join(home, "proef.txt"), "rb") as fh:
+            self.assertEqual(fh.read(), b"hallo")
+
+    def test_03_onbekend_token_geeft_404(self):
+        status, _ = self.upload("verzonnen-token-die-niet-bestaat", "x.txt", b"x")
+        self.assertEqual(status, 404)
+        with self.assertRaises(Exception):
+            import urllib.error
+            urllib.request.urlopen("http://127.0.0.1:%d/inleveren/onzin" % self.poort, timeout=10)
+
+    def test_04_account_zonder_schrijfrecht_geweigerd(self):
+        token = self.opslag.token_van("kijker")
+        status, gegevens = self.upload(token, "nee.txt", b"nee")
+        self.assertEqual(status, 403)
+        self.assertIn("geen bestanden", gegevens["fout"])
+
+    def test_05_blokkadelijst_geldt_hier_ook(self):
+        status, gegevens = self.upload(self.token, "virus.exe", b"MZ")
+        self.assertEqual(status, 415)
+        self.assertIn("bestandstype", gegevens["fout"])
+
+    def test_06_pad_in_naam_onmogelijk(self):
+        status, _ = self.upload(self.token, "../../weg.txt", b"x")
+        home = os.path.abspath(self.opslag.home_van(self.opslag.zoek_account("zender")))
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(home), "weg.txt")))
+
+    def test_07_upload_wordt_gelogd(self):
+        self.upload(self.token, "gelogd.txt", b"x")
+        gebeurtenissen = self.opslag.logboek(20, "upload")
+        self.assertTrue(any(g["pad"] == "gelogd.txt" for g in gebeurtenissen))
+
+    def test_08_lege_upload_geweigerd(self):
+        status, _ = self.upload(self.token, "leeg.txt", b"")
+        self.assertEqual(status, 400)
+
+
+class OpslaglocatieTests(unittest.TestCase):
+    """De opslaglocatie moet te kiezen zijn, maar niet overal."""
+
+    def setUp(self):
+        self.map = tempfile.mkdtemp(prefix="werdens-ftp-opslag-")
+        self.opslag = opslag.Opslag(os.path.join(self.map, "data"))
+
+    def tearDown(self):
+        self.opslag.sluit()
+        shutil.rmtree(self.map, ignore_errors=True)
+
+    def test_01_standaard_in_de_eigen_map(self):
+        self.assertTrue(self.opslag.ftpmap().startswith(os.path.abspath(self.map)))
+
+    def test_02_eigen_map_kiezen(self):
+        doel = os.path.join(self.map, "nas")
+        os.makedirs(doel)
+        uitslag = self.opslag.zet_ftpmap(doel)
+        self.assertTrue(uitslag["schrijfbaar"])
+        self.assertEqual(self.opslag.ftpmap(), os.path.abspath(doel))
+        self.assertEqual(self.opslag.instellingen()["map"], os.path.abspath(doel))
+
+    def test_03_onbestaande_map_geweigerd(self):
+        with self.assertRaises(ValueError):
+            self.opslag.zet_ftpmap(os.path.join(self.map, "bestaat-niet"))
+
+    def test_04_map_die_gegevens_bevat_geweigerd(self):
+        with self.assertRaises(ValueError):
+            self.opslag.zet_ftpmap(self.map)
+
+    def test_05_wortel_geweigerd(self):
+        with self.assertRaises(ValueError):
+            self.opslag.zet_ftpmap("/")
+
+    def test_06_accountmappen_worden_aangemaakt(self):
+        self.opslag.bewaar_account({"naam": "iemand", "type": "uploaden"}, "wachtwoord1")
+        doel = os.path.join(self.map, "nas2")
+        os.makedirs(doel)
+        self.opslag.zet_ftpmap(doel)
+        self.assertTrue(os.path.isdir(os.path.join(doel, "iemand")))
+
+    def test_07_verhuizen_neemt_bestanden_mee(self):
+        self.opslag.bewaar_account({"naam": "verhuis", "type": "volledig"}, "wachtwoord1")
+        bron = self.opslag.home_van(self.opslag.zoek_account("verhuis"))
+        with open(os.path.join(bron, "mee.txt"), "wb") as fh:
+            fh.write(b"inhoud")
+        doel = os.path.join(self.map, "nas3")
+        os.makedirs(doel)
+        self.opslag.zet_ftpmap(doel, verplaats=True)
+        self.assertTrue(os.path.isfile(os.path.join(doel, "verhuis", "mee.txt")))
+
+    def test_08_controle_meldt_vrije_ruimte(self):
+        uitslag = self.opslag.controleer_opslag(self.map)
+        self.assertTrue(uitslag["bestaat"])
+        self.assertTrue(uitslag["schrijfbaar"])
+        self.assertGreater(uitslag["vrij"], 0)
+
+
+class MapregelsTests(unittest.TestCase):
+    """Per-map rechten: een regel beperkt wat er in die map mag."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.map = tempfile.mkdtemp(prefix="werdens-ftp-regels-")
+        cls.opslag = opslag.Opslag(os.path.join(cls.map, "data"))
+        cls.poort = vrije_poort()
+        cls.opslag.bewaar_instellingen({
+            "poort": cls.poort, "bind": "127.0.0.1",
+            "passief_van": vrije_poort(), "mapregels":
+                "# alleen lezen in intern, en niets in geheim\n"
+                "persoon/intern: lr\n"
+                "persoon/intern/geheim: -",
+            "beheer_wachtwoord_hash": opslag.hash_wachtwoord("beheer-wachtwoord"),
+        })
+        cls.opslag.bewaar_account({"naam": "persoon", "type": "volledig"}, "geheim123")
+        cls.server = ftpserver.FTPServer(cls.opslag)
+        assert cls.server.start(), cls.server.fout
+        home = cls.opslag.home_van(cls.opslag.zoek_account("persoon"))
+        os.makedirs(os.path.join(home, "intern", "geheim"), exist_ok=True)
+        with open(os.path.join(home, "vrij.txt"), "wb") as fh:
+            fh.write(b"vrij")
+        with open(os.path.join(home, "intern", "blijft.txt"), "wb") as fh:
+            fh.write(b"blijft")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.stop()
+        cls.opslag.sluit()
+        shutil.rmtree(cls.map, ignore_errors=True)
+
+    def verbind(self):
+        ftp = ftplib.FTP()
+        ftp.connect("127.0.0.1", self.poort, timeout=10)
+        ftp.login("persoon", "geheim123")
+        return ftp
+
+    def test_01_buiten_de_regel_gewoon_volledig(self):
+        ftp = self.verbind()
+        ftp.storbinary("STOR nieuw.txt", io.BytesIO(b"x"))
+        self.assertIn("nieuw.txt", ftp.nlst())
+        ftp.quit()
+
+    def test_02_in_intern_alleen_lezen(self):
+        ftp = self.verbind()
+        ftp.cwd("intern")
+        self.assertIn("blijft.txt", ftp.nlst())
+        uit = io.BytesIO()
+        ftp.retrbinary("RETR blijft.txt", uit.write)
+        self.assertEqual(uit.getvalue(), b"blijft")
+        with self.assertRaises(ftplib.error_perm):
+            ftp.storbinary("STOR mag-niet.txt", io.BytesIO(b"x"))
+        with self.assertRaises(ftplib.error_perm):
+            ftp.delete("blijft.txt")
+        ftp.quit()
+
+    def test_03_geheim_is_helemaal_dicht(self):
+        ftp = self.verbind()
+        ftp.cwd("intern")
+        with self.assertRaises(ftplib.error_perm):
+            ftp.cwd("geheim")
+        ftp.quit()
+
+    def test_04_regel_lezen(self):
+        regels = opslag.lees_mapregels("a/b: lr\n# commentaar\nc: -")
+        self.assertEqual(len(regels), 2)
+        self.assertIn(("a/b", "lr"), regels)
+        self.assertIn(("c", ""), regels)
+
+    def test_05_langste_pad_wint(self):
+        regels = opslag.lees_mapregels("intern: lr\nintern/geheim: -")
+        self.assertEqual(opslag.rechten_voor_pad("intern/geheim/x", "elradfmw", regels), "")
+        self.assertEqual(opslag.rechten_voor_pad("intern/ander", "elradfmw", regels), "elr")
+        self.assertEqual(opslag.rechten_voor_pad("buiten", "elradfmw", regels), "elradfmw")
+
+
+class ExtraServerTests(unittest.TestCase):
+    """Een tweede poort met een eigen hoofdmap."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.map = tempfile.mkdtemp(prefix="werdens-ftp-extra-")
+        cls.opslag = opslag.Opslag(os.path.join(cls.map, "data"))
+        cls.eigen = os.path.join(cls.map, "klantenmap")
+        os.makedirs(cls.eigen)
+        cls.poort = vrije_poort()
+        cls.extra_poort = vrije_poort()
+        cls.opslag.bewaar_instellingen({
+            "poort": cls.poort, "bind": "127.0.0.1",
+            "passief_van": vrije_poort(),
+            "extra_servers": "klanten | %d | %s | Welkom klanten" % (cls.extra_poort, cls.eigen),
+            "beheer_poort": 0, "beheer_bind": "127.0.0.1",
+            "beheer_wachtwoord_hash": opslag.hash_wachtwoord("beheer-wachtwoord"),
+        })
+        cls.opslag.bewaar_account({"naam": "koper", "type": "volledig"}, "koper123")
+        cls.server = ftpserver.FTPServer(cls.opslag)
+        assert cls.server.start(), cls.server.fout
+        time.sleep(0.3)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.stop()
+        cls.opslag.sluit()
+        shutil.rmtree(cls.map, ignore_errors=True)
+
+    def test_01_beide_poorten_luisteren(self):
+        import socket
+        for poort in (self.poort, self.extra_poort):
+            with socket.create_connection(("127.0.0.1", poort), timeout=5) as s:
+                self.assertTrue(s.recv(64).startswith(b"220"))
+        toestand = self.server.toestand()
+        self.assertTrue(toestand["loopt"])
+        self.assertEqual(len(toestand["extra"]), 1)
+        self.assertEqual(toestand["extra"][0]["naam"], "klanten")
+
+    def test_02_extra_server_heeft_eigen_map(self):
+        ftp = ftplib.FTP()
+        ftp.connect("127.0.0.1", self.extra_poort, timeout=10)
+        ftp.login("koper", "koper123")
+        ftp.storbinary("STOR eigen.txt", io.BytesIO(b"x"))
+        self.assertTrue(os.path.isfile(os.path.join(self.eigen, "koper", "eigen.txt")))
+        ftp.quit()
+
+    def test_03_hoofdserver_blijft_gescheiden(self):
+        ftp = ftplib.FTP()
+        ftp.connect("127.0.0.1", self.poort, timeout=10)
+        ftp.login("koper", "koper123")
+        namen = ftp.nlst()
+        self.assertNotIn("eigen.txt", namen)
+        ftp.quit()
+
+    def test_05_rechten_wijzigen_via_dashboard(self):
+        import http.client
+        from engine.dashboard import Dashboard
+        dashboard = Dashboard(self.opslag, self.server)
+        assert dashboard.start(), "dashboard startte niet"
+        try:
+            c = http.client.HTTPConnection("127.0.0.1", dashboard.poort, timeout=8)
+            c.request("POST", "/api/login",
+                      body=json.dumps({"wachtwoord": "beheer-wachtwoord"}),
+                      headers={"Content-Type": "application/json"})
+            antwoord = c.getresponse()
+            antwoord.read()
+            koek = (antwoord.getheader("Set-Cookie") or "").split(";")[0]
+
+            home = self.opslag.home_van(self.opslag.zoek_account("koper"))
+            doel = os.path.join(home, "rechten.txt")
+            with open(doel, "wb") as fh:
+                fh.write(b"x")
+
+            c.request("POST", "/api/bestanden/rechten",
+                      body=json.dumps({"pad": "/koper/rechten.txt", "modus": "600"}),
+                      headers={"Content-Type": "application/json", "Cookie": koek})
+            antwoord = c.getresponse()
+            gegevens = json.loads(antwoord.read().decode("utf-8"))
+            self.assertEqual(antwoord.status, 200, gegevens)
+            if os.name != "nt":
+                self.assertEqual(oct(os.stat(doel).st_mode & 0o777)[2:].rjust(3, "0"), "600")
+            c.close()
+        finally:
+            dashboard.stop()
+
+    def test_04_regel_lezen(self):
+        servers = opslag.lees_extra_servers("klanten | 2122 | /mnt/nas | Hallo")
+        self.assertEqual(servers[0]["naam"], "klanten")
+        self.assertEqual(servers[0]["poort"], 2122)
+        self.assertEqual(servers[0]["welkom"], "Hallo")
+
+
+class HostnaamTests(unittest.TestCase):
+    def test_hostnaam_van_loopback(self):
+        naam = opslag.hostnaam_van("127.0.0.1")
+        self.assertIsInstance(naam, str)  # leeg mag, een crash niet
+
+    def test_hostnaam_van_onzin(self):
+        self.assertEqual(opslag.hostnaam_van(""), "")
+
+    def test_logboek_heeft_hostkolom(self):
+        import tempfile as _t
+        m = _t.mkdtemp()
+        try:
+            o = opslag.Opslag(m)
+            o.log("login", "iemand", "127.0.0.1", "", 0, "test", host="mijn-pc")
+            rij = o.logboek(1)[0]
+            self.assertEqual(rij["host"], "mijn-pc")
+            o.sluit()
+        finally:
+            shutil.rmtree(m, ignore_errors=True)
 
 
 class OpslagTests(unittest.TestCase):

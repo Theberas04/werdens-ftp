@@ -81,6 +81,22 @@ STANDAARD_INSTELLINGEN = {
     "beheer_poort": 8081,
     "beheer_bind": "0.0.0.0",
     "beheer_wachtwoord_hash": "",
+    # Publieke inleverpagina: een eigen poort die alleen uploaden aanbiedt, zodat
+    # die poort (en niet het beheerdashboard) door een Cloudflare Tunnel kan.
+    "publieke_poort": 8082,
+    "publieke_bind": "0.0.0.0",
+    "publieke_basis": "",
+    "inleveren_aan": True,
+    # Achter een tunnel staat het echte adres in CF-Connecting-IP. Alleen dan
+    # vertrouwen we die header, anders kan iedereen zijn eigen adres verzinnen.
+    "vertrouw_proxy": False,
+    "https_only": False,
+    # Per-map regels: "pad: rechten" per regel, pad relatief vanaf de FTP-map.
+    # Een "-" betekent geen toegang. De langste regel die past wint.
+    "mapregels": "",
+    # Extra luisteraars (virtuele servers): "naam | poort | map | welkomsttekst".
+    "extra_servers": "",
+    "reverse_dns": False,
     "map": "",
 }
 
@@ -119,6 +135,7 @@ class Opslag:
         self.bewaarmap = os.path.abspath(bewaarmap)
         os.makedirs(self.bewaarmap, exist_ok=True)
         self._vergrendeling = threading.RLock()
+        self._gesloten = False
         self.instellingen_pad = os.path.join(self.bewaarmap, "instellingen.json")
         self.accounts_pad = os.path.join(self.bewaarmap, "accounts.json")
         self.logboek_pad = os.path.join(self.bewaarmap, "logboek.db")
@@ -161,8 +178,121 @@ class Opslag:
         with self._vergrendeling:
             eigen = self._instellingen.get("map") or ""
         pad = eigen or os.path.join(self.bewaarmap, "ftpmap")
-        os.makedirs(pad, exist_ok=True)
+        try:
+            os.makedirs(pad, exist_ok=True)
+        except OSError:
+            # Een onbereikbare NAS mag de app niet laten crashen: val terug op de
+            # eigen map en laat de server melden dat de opslag ontbreekt.
+            pad = os.path.join(self.bewaarmap, "ftpmap")
+            os.makedirs(pad, exist_ok=True)
         return os.path.abspath(pad)
+
+    def controleer_opslag(self, pad: str) -> dict:
+        """Kan er in deze map geschreven worden, en hoeveel ruimte is er?"""
+        pad = os.path.abspath(os.path.expanduser((pad or "").strip().strip('"') or "/"))
+        uitslag = {"pad": pad, "bestaat": False, "schrijfbaar": False, "vrij": 0,
+                   "bestanden": 0, "grootte": 0, "fout": ""}
+        if not os.path.isdir(pad):
+            uitslag["fout"] = "Deze map bestaat niet (of de NAS is niet gekoppeld)."
+            return uitslag
+        uitslag["bestaat"] = True
+        try:
+            proef = os.path.join(pad, ".werdens-ftp-schrijfproef")
+            with open(proef, "wb") as fh:
+                fh.write(b"x")
+            os.remove(proef)
+            uitslag["schrijfbaar"] = True
+        except OSError as fout:
+            uitslag["fout"] = "Geen schrijfrechten: %s" % fout
+            return uitslag
+        try:
+            import shutil as _shutil
+            uitslag["vrij"] = _shutil.disk_usage(pad).free
+        except OSError:
+            pass
+        try:
+            uitslag["bestanden"], uitslag["grootte"] = map_grootte(pad)
+        except OSError:
+            pass
+        return uitslag
+
+    def zet_ftpmap(self, pad: str, verplaats: bool = False) -> dict:
+        """Kies een andere opslaglocatie (bijvoorbeeld een NAS).
+
+        Weigert mappen die de gegevensmap bevatten of erboven liggen: dan zou de
+        FTP-map ineens bij de instellingen en het logboek kunnen.
+        """
+        pad = os.path.abspath(os.path.expanduser((pad or "").strip().strip('"') or "/"))
+        uitslag = self.controleer_opslag(pad)
+        if not uitslag["schrijfbaar"]:
+            raise ValueError(uitslag["fout"] or "Deze map is niet bruikbaar.")
+
+        gegevens = os.path.abspath(self.bewaarmap)
+        if pad == os.path.abspath(os.sep) or (
+                os.name == "nt" and len(pad) <= 3):
+            raise ValueError("Kies een map, niet de bovenste map van de schijf.")
+        if gegevens == pad or gegevens.startswith(pad + os.sep):
+            raise ValueError("Deze map bevat de gegevensmap van Werdens FTP; kies een andere map.")
+
+        oud = self.ftpmap()
+        verplaatst = 0
+        if verplaats and os.path.isdir(oud) and os.path.abspath(oud) != pad:
+            for account in self._lees_accounts():
+                bron = os.path.join(oud, account.get("map") or account.get("naam", ""))
+                doel = os.path.join(pad, account.get("map") or account.get("naam", ""))
+                if not os.path.isdir(bron) or os.path.exists(doel):
+                    continue
+                try:
+                    import shutil as _shutil
+                    _shutil.move(bron, doel)
+                    verplaatst += 1
+                except OSError:
+                    pass
+
+        with self._vergrendeling:
+            self._instellingen["map"] = pad
+            tijdelijk = self.instellingen_pad + ".tmp"
+            with open(tijdelijk, "w", encoding="utf-8") as fh:
+                json.dump(self._instellingen, fh, indent=2, ensure_ascii=False)
+            os.replace(tijdelijk, self.instellingen_pad)
+        for account in self._lees_accounts():
+            os.makedirs(self.home_van(account), exist_ok=True)
+        uitslag["verplaatst"] = verplaatst
+        return uitslag
+
+    # --- inleverlinks ---------------------------------------------------------
+
+    def token_van(self, naam: str) -> str:
+        """Het publieke inlever-token van een account (wordt zo nodig aangemaakt)."""
+        with self._vergrendeling:
+            accounts = self._lees_accounts()
+            for account in accounts:
+                if account.get("naam", "").lower() == naam.lower():
+                    if not account.get("token"):
+                        account["token"] = secrets.token_urlsafe(18)
+                        self._bewaar_accounts(accounts)
+                    return account["token"]
+        return ""
+
+    def nieuw_token(self, naam: str) -> str:
+        with self._vergrendeling:
+            accounts = self._lees_accounts()
+            for account in accounts:
+                if account.get("naam", "").lower() == naam.lower():
+                    account["token"] = secrets.token_urlsafe(18)
+                    self._bewaar_accounts(accounts)
+                    return account["token"]
+        raise ValueError("Account niet gevonden.")
+
+    def account_voor_token(self, token: str):
+        token = (token or "").strip()
+        if not token or len(token) < 10:
+            return None
+        with self._vergrendeling:
+            for account in self._lees_accounts():
+                if account.get("token") and hmac.compare_digest(account["token"], token):
+                    return dict(account)
+        return None
 
     # --- accounts -------------------------------------------------------------
 
@@ -282,24 +412,40 @@ class Opslag:
                        ip TEXT,
                        pad TEXT,
                        bytes INTEGER DEFAULT 0,
-                       bericht TEXT
+                       bericht TEXT,
+                       host TEXT
                    )""")
+            kolommen = {rij[1] for rij in self._db.execute("PRAGMA table_info(gebeurtenissen)")}
+            if "host" not in kolommen:
+                # Migratie: een bestaand logboek van een eerdere versie.
+                self._db.execute("ALTER TABLE gebeurtenissen ADD COLUMN host TEXT")
             self._db.execute("CREATE INDEX IF NOT EXISTS idx_tijd ON gebeurtenissen(tijd DESC)")
 
     def log(self, soort: str, gebruiker: str = "", ip: str = "", pad: str = "",
-            bytes_=0, bericht: str = "") -> None:
+            bytes_=0, bericht: str = "", host: str = "") -> None:
+        """Schrijf een gebeurtenis weg.
+
+        Een sessie-thread kan hier binnenkomen terwijl de app aan het afsluiten
+        is. Zonder de vlag en dezelfde vergrendeling als `sluit()` schrijft die
+        thread in een al gesloten verbinding — dat laat het proces crashen.
+        """
         try:
-            with self._vergrendeling, self._db:
-                self._db.execute(
-                    "INSERT INTO gebeurtenissen (tijd, soort, gebruiker, ip, pad, bytes, bericht)"
-                    " VALUES (?,?,?,?,?,?,?)",
-                    (_nu(), soort, gebruiker, ip, pad, int(bytes_ or 0), bericht))
+            with self._vergrendeling:
+                if self._gesloten:
+                    return
+                with self._db:
+                    self._db.execute(
+                        "INSERT INTO gebeurtenissen (tijd, soort, gebruiker, ip, pad,"
+                        " bytes, bericht, host) VALUES (?,?,?,?,?,?,?,?)",
+                        (_nu(), soort, gebruiker, ip, pad, int(bytes_ or 0), bericht,
+                         host or None))
         except sqlite3.Error:
             pass
 
     def logboek(self, aantal: int = 200, soort: str | None = None) -> list:
         with self._vergrendeling:
-            vraag = "SELECT tijd, soort, gebruiker, ip, pad, bytes, bericht FROM gebeurtenissen"
+            vraag = ("SELECT tijd, soort, gebruiker, ip, pad, bytes, bericht, host"
+                     " FROM gebeurtenissen")
             argumenten: list = []
             if soort:
                 vraag += " WHERE soort = ?"
@@ -309,7 +455,7 @@ class Opslag:
             rijen = self._db.execute(vraag, argumenten).fetchall()
         return [
             {"tijd": r[0], "soort": r[1], "gebruiker": r[2], "ip": r[3],
-             "pad": r[4], "bytes": r[5], "bericht": r[6]}
+             "pad": r[4], "bytes": r[5], "bericht": r[6], "host": r[7]}
             for r in rijen
         ]
 
@@ -337,10 +483,89 @@ class Opslag:
             self._db.execute("DELETE FROM gebeurtenissen")
 
     def sluit(self) -> None:
+        with self._vergrendeling:
+            self._gesloten = True
+            try:
+                self._db.close()
+            except sqlite3.Error:
+                pass
+
+
+_dns_cache: dict = {}
+
+
+def hostnaam_van(ip: str, seconden: int = 3600) -> str:
+    """Reverse-DNS met een cache, zodat het logboek niet bij elk commando wacht."""
+    if not ip:
+        return ""
+    nu = time.time()
+    bekend = _dns_cache.get(ip)
+    if bekend and nu - bekend[1] < seconden:
+        return bekend[0]
+    naam = ""
+    try:
+        import socket
+        naam = socket.gethostbyaddr(ip)[0]
+    except (OSError, ValueError):
+        naam = ""
+    _dns_cache[ip] = (naam, nu)
+    return naam
+
+
+def lees_mapregels(tekst: str) -> list:
+    """Zet "pad: rechten"-regels om in een lijst, langste pad eerst."""
+    uit = []
+    for regel in (tekst or "").splitlines():
+        regel = regel.split("#", 1)[0].strip()
+        if not regel or ":" not in regel:
+            continue
+        pad, _, rechten = regel.partition(":")
+        pad = pad.strip().strip("/")
+        rechten = rechten.strip()
+        if rechten == "-":
+            rechten = ""
+        rechten = "".join(sorted(set(c for c in rechten if c in RECHTEN["volledig"])))
+        uit.append((pad, rechten))
+    uit.sort(key=lambda r: len(r[0]), reverse=True)
+    return uit
+
+
+def rechten_voor_pad(pad: str, account_rechten: str, regels: list) -> str:
+    """De rechten die gelden voor dit pad: de langste passende regel wint."""
+    pad = (pad or "").strip("/")
+    for regelpad, regelrechten in regels:
+        if not regelpad:
+            continue
+        if pad == regelpad or pad.startswith(regelpad + "/"):
+            if not regelrechten:
+                return ""          # "-": deze map is dicht
+            # Wie ergens iets mag, moet er ook in kunnen: 'e' hoort er altijd bij.
+            toegestaan = regelrechten + "e"
+            return "".join(c for c in account_rechten if c in toegestaan)
+    return account_rechten
+
+
+def lees_extra_servers(tekst: str) -> list:
+    """Zet "naam | poort | map | welkomsttekst"-regels om in een lijst."""
+    uit = []
+    for regel in (tekst or "").splitlines():
+        regel = regel.split("#", 1)[0].strip()
+        if not regel:
+            continue
+        delen = [d.strip() for d in regel.split("|")]
+        if len(delen) < 2:
+            continue
         try:
-            self._db.close()
-        except sqlite3.Error:
-            pass
+            poort = int(delen[1])
+        except ValueError:
+            continue
+        uit.append({
+            "naam": delen[0] or ("poort-%d" % poort),
+            "poort": poort,
+            "map": delen[2] if len(delen) > 2 and delen[2] else "",
+            "welkom": delen[3] if len(delen) > 3 else "",
+        })
+    return uit
 
 
 def lees_patronen(tekst: str) -> list:

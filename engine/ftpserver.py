@@ -66,13 +66,24 @@ def vriendelijke_naam(pad: str) -> str:
     return os.path.basename(pad.rstrip("/\\")) or pad
 
 
+class Luisteraar:
+    """Eén FTP-luisteraar: de hoofds erver of een extra (virtuele) server."""
+
+    def __init__(self, naam: str, sok, config: dict):
+        self.naam = naam
+        self.sok = sok
+        self.config = config
+        self.thread = None
+
+
 class FTPServer:
-    """Start en stop de FTP-luisteraar en houdt de sessies bij."""
+    """Start en stop de FTP-luisteraars en houdt de sessies bij."""
 
     def __init__(self, opslag: O.Opslag, log=None):
         self.opslag = opslag
         self._log = log or (lambda bericht: None)
-        self._luister = None
+        self._luister = None          # de hoofdsocket (voor compatibiliteit)
+        self.luisteraars: dict[str, "Luisteraar"] = {}
         self._thread = None
         self._stop = threading.Event()
         self._vergrendeling = threading.RLock()
@@ -84,9 +95,30 @@ class FTPServer:
 
     # --- levensloop -----------------------------------------------------------
 
+    def _configs(self, inst: dict) -> list:
+        """De hoofds erver plus elke extra server, elk met eigen effectieve instellingen."""
+        hoofd = dict(inst)
+        hoofd["_naam"] = "hoofd"
+        hoofd["_root"] = self.opslag.ftpmap()
+        uit = [("hoofd", hoofd)]
+        for extra in O.lees_extra_servers(inst.get("extra_servers")):
+            config = dict(inst)
+            config["poort"] = extra["poort"]
+            config["_naam"] = extra["naam"]
+            if extra.get("welkom"):
+                config["welkom"] = extra["welkom"]
+            if extra.get("map"):
+                config["_root"] = os.path.abspath(os.path.expanduser(extra["map"]))
+            else:
+                config["_root"] = os.path.join(self.opslag.ftpmap(),
+                                               "server-%s" % extra["naam"])
+            os.makedirs(config["_root"], exist_ok=True)
+            uit.append((extra["naam"], config))
+        return uit
+
     def start(self) -> bool:
         with self._vergrendeling:
-            if self._luister is not None:
+            if self.luisteraars:
                 return True
             inst = self.opslag.instellingen()
             try:
@@ -95,39 +127,62 @@ class FTPServer:
                 self.fout = "TLS uitgeschakeld: %s" % als_fout
                 self._log(self.fout)
                 self.tls_ctx = None
-            try:
-                luister = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                luister.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                ftp_poort = inst.get("poort")
-                luister.bind((inst.get("bind") or "0.0.0.0",
-                              2121 if ftp_poort is None else int(ftp_poort)))
-                luister.listen(64)
-                luister.settimeout(1.0)
-            except OSError as als_fout:
-                self.fout = "Kon niet luisteren op %s:%s — %s" % (
-                    inst.get("bind"), inst.get("poort"), als_fout)
-                self._log(self.fout)
-                return False
-            self._luister = luister
             self._stop.clear()
             self.gestart = time.time()
             self.fout = ""
-            self._thread = threading.Thread(target=self._lus, name="ftp-luisteraar", daemon=True)
-            self._thread.start()
-            self._log("FTP-server luistert op %s:%s" % (inst.get("bind"), inst.get("poort")))
+            gelukt = 0
+            for naam, config in self._configs(inst):
+                poort = config.get("poort")
+                poort = 2121 if poort is None else int(poort)
+                try:
+                    luister = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                    luister.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    luister.bind((config.get("bind") or "0.0.0.0", poort))
+                    luister.listen(64)
+                    luister.settimeout(1.0)
+                except OSError as als_fout:
+                    melding = "Kon niet luisteren op %s:%s — %s" % (
+                        config.get("bind"), poort, als_fout)
+                    self._log(melding)
+                    if naam == "hoofd":
+                        self.fout = melding
+                        self.stop()
+                        return False
+                    continue
+                luisteraar = Luisteraar(naam, luister, config)
+                luisteraar.thread = threading.Thread(
+                    target=self._lus, args=(luisteraar,),
+                    name="ftp-luisteraar-%s" % naam, daemon=True)
+                self.luisteraars[naam] = luisteraar
+                if naam == "hoofd":
+                    self._luister = luister
+                luisteraar.thread.start()
+                gelukt += 1
+                self._log("FTP-server '%s' luistert op %s:%s (map %s)" % (
+                    naam, config.get("bind"), poort, config.get("_root")))
+            if not gelukt:
+                return False
             return True
 
     def stop(self) -> None:
         with self._vergrendeling:
             self._stop.set()
-            if self._luister is not None:
+            for luisteraar in list(self.luisteraars.values()):
                 try:
-                    self._luister.close()
+                    luisteraar.sok.close()
                 except OSError:
                     pass
-                self._luister = None
-            for sessie in list(self.sessies.values()):
+            self.luisteraars.clear()
+            self._luister = None
+            sessies = list(self.sessies.values())
+            for sessie in sessies:
                 sessie.beëindig()
+            # Kort wachten tot de sessies hun laatste regel hebben weggeschreven:
+            # de aanroeper sluit daarna het logboek en dat mag niet meer gebruikt
+            # worden.
+            for sessie in sessies:
+                if sessie.is_alive():
+                    sessie.join(timeout=0.5)
             self.gestart = None
 
     def herstart(self) -> bool:
@@ -136,7 +191,7 @@ class FTPServer:
         return self.start()
 
     def loopt(self) -> bool:
-        return self._luister is not None
+        return bool(self.luisteraars)
 
     def _maak_tls_context(self, inst):
         from . import zelfcert
@@ -152,13 +207,10 @@ class FTPServer:
 
     # --- luisteraar -----------------------------------------------------------
 
-    def _lus(self) -> None:
+    def _lus(self, luisteraar: "Luisteraar") -> None:
         while not self._stop.is_set():
-            luister = self._luister
-            if luister is None:
-                break
             try:
-                verbinding, adres = luister.accept()
+                verbinding, adres = luisteraar.sok.accept()
             except socket.timeout:
                 continue
             except OSError:
@@ -170,7 +222,7 @@ class FTPServer:
             if self._sessies_van_ip(adres[0]) >= int(inst.get("max_per_ip") or 5):
                 self._weiger(verbinding, "421 Te veel verbindingen vanaf dit adres.\r\n")
                 continue
-            sessie = Sessie(self, verbinding, adres)
+            sessie = Sessie(self, verbinding, adres, luisteraar.config)
             with self._vergrendeling:
                 self.teller += 1
                 self.sessies[self.teller] = sessie
@@ -208,6 +260,7 @@ class FTPServer:
                     "seconden": int(time.time() - s.begon),
                     "pad": s.virtueel or "/",
                     "bezig": s.bezig,
+                    "server": s.config.get("_naam", "hoofd"),
                 }
                 for s in self.sessies.values()
             ]
@@ -228,16 +281,22 @@ class FTPServer:
             "sinds": (datetime.fromtimestamp(self.gestart).strftime("%d-%m-%Y %H:%M")
                       if self.gestart else None),
             "fout": self.fout,
+            "extra": [
+                {"naam": l.naam, "poort": l.config.get("poort"),
+                 "bind": l.config.get("bind"), "map": l.config.get("_root")}
+                for naam, l in self.luisteraars.items() if naam != "hoofd"
+            ],
         }
 
 
 class Sessie(threading.Thread):
     """Eén FTP-verbinding, van verbinding tot QUIT."""
 
-    def __init__(self, server: FTPServer, verbinding, adres):
+    def __init__(self, server: FTPServer, verbinding, adres, config=None):
         super().__init__(name="ftp-sessie", daemon=True)
         self.server = server
         self.opslag = server.opslag
+        self.config = config or server.opslag.instellingen()
         self.verbinding = verbinding
         self.ip = adres[0]
         self.begon = time.time()
@@ -263,7 +322,18 @@ class Sessie(threading.Thread):
     # --- hulpmiddelen ---------------------------------------------------------
 
     def _inst(self):
-        return self.opslag.instellingen()
+        """Instellingen zoals ze nu gelden.
+
+        Alleen de dingen die bij deze luisteraar horen (hoofdmap, welkomsttekst)
+        komen uit de momentopname van het starten; al het andere (toegangslijsten,
+        blokkadelijst, limieten) moet meteen werken als je het in het dashboard
+        aanpast.
+        """
+        basis = self.opslag.instellingen()
+        if self.config and self.config.get("_naam") not in (None, "hoofd"):
+            if self.config.get("welkom"):
+                basis["welkom"] = self.config["welkom"]
+        return basis
 
     def _stuur(self, regel: str) -> None:
         # Rechtstreeks op de socket: een makefile()-buffer overleeft de wissel
@@ -337,7 +407,10 @@ class Sessie(threading.Thread):
             pass
 
     def _meld(self, soort, pad="", bytes_=0, bericht="") -> None:
-        self.opslag.log(soort, self.gebruiker, self.ip, pad, bytes_, bericht)
+        host = ""
+        if self._inst().get("reverse_dns"):
+            host = O.hostnaam_van(self.ip)
+        self.opslag.log(soort, self.gebruiker, self.ip, pad, bytes_, bericht, host)
 
     # --- hoofdlus -------------------------------------------------------------
 
@@ -503,7 +576,12 @@ class Sessie(threading.Thread):
                 self._stuur("530 Inloggen mislukt. Controleer gebruikersnaam en wachtwoord.")
             return
 
-        self._start_sessie(account, self.opslag.home_van(account))
+        root = self._root_van()
+        if root == self.opslag.ftpmap():
+            thuis = self.opslag.home_van(account)
+        else:
+            thuis = os.path.join(root, account.get("map") or account.get("naam", ""))
+        self._start_sessie(account, thuis)
         self.opslag.noteer_login(account["naam"])
         self._meld("login", bericht="ingelogd als %s (%s)" % (account["naam"], account.get("type")))
         regels = [r for r in (inst.get("welkom") or "").splitlines() if r.strip()]
@@ -512,7 +590,7 @@ class Sessie(threading.Thread):
 
     def _login_anoniem(self) -> None:
         inst = self._inst()
-        home = os.path.join(self.opslag.ftpmap(), inst.get("anoniem_map") or "publiek")
+        home = os.path.join(self._root_van(), inst.get("anoniem_map") or "publiek")
         os.makedirs(home, exist_ok=True)
         self._start_sessie({"naam": "anonymous", "type": "uploaden", "rechten": "elw",
                             "map": inst.get("anoniem_map") or "publiek"}, home)
@@ -520,6 +598,9 @@ class Sessie(threading.Thread):
         regels = [r for r in (inst.get("anoniem_welkom") or "").splitlines() if r.strip()]
         regels.append("Anonieme toegang toegestaan.")
         self._meer("230", regels)
+
+    def _root_van(self) -> str:
+        return (self.config or {}).get("_root") or self.opslag.ftpmap()
 
     def _start_sessie(self, account: dict, home: str) -> None:
         self.account = account
@@ -539,8 +620,18 @@ class Sessie(threading.Thread):
             return True
         return False
 
-    def _mag(self, letter: str) -> bool:
-        return letter in self.rechten
+    def _regel_pad(self, virtueel: str | None = None) -> str:
+        """Het pad vanaf de FTP-mainmap, zoals de per-map regels het kennen."""
+        basis = (self.account or {}).get("map") or ""
+        pad = self.virtueel if virtueel is None else virtueel
+        return (basis + "/" + (pad or "").strip("/")).strip("/")
+
+    def _rechten_voor(self, pad: str | None = None) -> str:
+        regels = O.lees_mapregels(self._inst().get("mapregels"))
+        return O.rechten_voor_pad(self._regel_pad(pad), self.rechten, regels)
+
+    def _mag(self, letter: str, pad: str | None = None) -> bool:
+        return letter in self._rechten_voor(pad)
 
     # --- TLS ------------------------------------------------------------------
 
@@ -592,15 +683,15 @@ class Sessie(threading.Thread):
             self._stuur("504 Onbekend TYPE.")
 
     def _cmd_cwd(self, argument: str) -> None:
-        if not self._mag("e"):
-            self._stuur("550 Geen recht om van map te wisselen.")
-            return
         doel = argument or "/"
         if doel == "..":
             ouder = os.path.dirname(self.virtueel.rstrip("/")) or "/"
             doel = ouder or "/"
         elif not doel.startswith("/"):
             doel = (self.virtueel.rstrip("/") + "/" + doel)
+        if not self._mag("e", doel):
+            self._stuur("550 Geen recht om van map te wisselen.")
+            return
         echt = veilig_pad(self.home, doel)
         if echt is None:
             self._stuur("550 Ongeldig pad.")
@@ -695,7 +786,7 @@ class Sessie(threading.Thread):
     # --- opsommen -------------------------------------------------------------
 
     def _cmd_lijst(self, commando: str, argument: str) -> None:
-        if not self._mag("l"):
+        if not self._mag("l", self._doel_pad(self._schoon_argument(argument))):
             self._stuur("550 Geen recht om bestanden op te sommen.")
             return
         argument = self._schoon_argument(argument)
@@ -763,7 +854,7 @@ class Sessie(threading.Thread):
         return "%s 1 eigenaar groep %12d %s %s" % (rechten, grootte, moment, naam)
 
     def _cmd_mls(self, commando: str, argument: str) -> None:
-        if not self._mag("l"):
+        if not self._mag("l", self._doel_pad(self._schoon_argument(argument))):
             self._stuur("550 Geen recht om bestanden op te sommen.")
             return
         argument = self._schoon_argument(argument)
@@ -804,16 +895,18 @@ class Sessie(threading.Thread):
             return "type=file; naam"
         is_map = os.path.isdir(pad)
         gewijzigd = datetime.fromtimestamp(st.st_mtime).strftime("%Y%m%d%H%M%S")
+        # Het virtuele pad (vanaf de eigen map) bepaalt welke per-map regel geldt.
+        virtueel = virtueel_pad(self.home, pad)
         if is_map:
             rechten = ""
             for letter, mag in (("e", "e"), ("l", "l"), ("c", "w"), ("m", "m"),
                                 ("p", "d"), ("f", "f"), ("d", "d")):
-                if self._mag(mag):
+                if self._mag(mag, virtueel):
                     rechten += letter
             return "type=dir;modify=%s;perm=%s; %s" % (gewijzigd, rechten, naam)
         rechten = ""
         for letter, mag in (("r", "r"), ("w", "w"), ("a", "a"), ("d", "d"), ("f", "f")):
-            if self._mag(mag):
+            if self._mag(mag, virtueel):
                 rechten += letter
         return "type=file;size=%d;modify=%s;perm=%s; %s" % (
             st.st_size, gewijzigd, rechten, naam)
@@ -844,7 +937,7 @@ class Sessie(threading.Thread):
         self._stuur("350 Doorgaan vanaf byte %d." % self._rest)
 
     def _cmd_retr(self, argument: str) -> None:
-        if not self._mag("r"):
+        if not self._mag("r", self._doel_pad(argument)):
             self._stuur("550 Geen recht om te downloaden.")
             return
         echt = veilig_pad(self.home, self._doel_pad(argument))
@@ -897,14 +990,14 @@ class Sessie(threading.Thread):
 
     def _cmd_stor(self, commando: str, argument: str) -> None:
         letter = "a" if commando == "APPE" else "w"
-        if not self._mag(letter):
-            self._stuur("550 Geen recht om te uploaden.")
-            return
         argument = argument.strip()
         if commando == "STOU":
             argument = "upload-%s" % datetime.now().strftime("%Y%m%d-%H%M%S")
         if not argument:
             self._stuur("501 Bestandsnaam ontbreekt.")
+            return
+        if not self._mag(letter, self._doel_pad(argument)):
+            self._stuur("550 Geen recht om te uploaden.")
             return
         echt = veilig_pad(self.home, self._doel_pad(argument))
         if echt is None:
@@ -1000,7 +1093,7 @@ class Sessie(threading.Thread):
     # --- wijzigen -------------------------------------------------------------
 
     def _cmd_dele(self, argument: str) -> None:
-        if not self._mag("d"):
+        if not self._mag("d", self._doel_pad(argument)):
             self._stuur("550 Geen recht om te verwijderen.")
             return
         echt = veilig_pad(self.home, self._doel_pad(argument))
@@ -1016,7 +1109,7 @@ class Sessie(threading.Thread):
         self._stuur("250 Bestand verwijderd.")
 
     def _cmd_mkd(self, argument: str) -> None:
-        if not self._mag("m"):
+        if not self._mag("m", self._doel_pad(argument)):
             self._stuur("550 Geen recht om mappen te maken.")
             return
         echt = veilig_pad(self.home, self._doel_pad(argument))
@@ -1032,7 +1125,7 @@ class Sessie(threading.Thread):
         self._stuur('257 "%s" gemaakt.' % virtueel_pad(self.home, echt))
 
     def _cmd_rmd(self, argument: str) -> None:
-        if not self._mag("m"):
+        if not self._mag("m", self._doel_pad(argument)):
             self._stuur("550 Geen recht om mappen te verwijderen.")
             return
         echt = veilig_pad(self.home, self._doel_pad(argument))
@@ -1048,7 +1141,7 @@ class Sessie(threading.Thread):
         self._stuur("250 Map verwijderd.")
 
     def _cmd_rnfr(self, argument: str) -> None:
-        if not self._mag("f"):
+        if not self._mag("f", self._doel_pad(argument)):
             self._stuur("550 Geen recht om te hernoemen.")
             return
         echt = veilig_pad(self.home, self._doel_pad(argument))
@@ -1061,6 +1154,9 @@ class Sessie(threading.Thread):
     def _cmd_rnto(self, argument: str) -> None:
         if not self._hernoem_vanaf:
             self._stuur("503 Eerst RNFR.")
+            return
+        if not self._mag("f", self._doel_pad(argument)):
+            self._stuur("550 Geen recht om hier te hernoemen.")
             return
         doel = veilig_pad(self.home, self._doel_pad(argument))
         if doel is None:

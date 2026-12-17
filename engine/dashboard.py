@@ -67,9 +67,10 @@ def bereikbare_adressen() -> list:
 
 
 class Dashboard:
-    def __init__(self, opslag: O.Opslag, server, log=None):
+    def __init__(self, opslag: O.Opslag, server, inlever=None, log=None):
         self.opslag = opslag
         self.ftpserver = server
+        self.inlever = inlever
         self._log = log or (lambda b: None)
         self.sessies: dict[str, float] = {}
         self._vergrendeling = threading.Lock()
@@ -142,6 +143,14 @@ def _maak_afhandelaar(dashboard: Dashboard):
 
         def log_message(self, formaat, *argumenten):
             return  # het dashboard houdt zijn eigen logboek bij
+
+        def _cli_ent_ip(self) -> str:
+            if dashboard.opslag.instellingen().get("vertrouw_proxy"):
+                for kop in ("CF-Connecting-IP", "X-Forwarded-For"):
+                    waarde = (self.headers.get(kop) or "").split(",")[0].strip()
+                    if waarde:
+                        return waarde
+            return self.client_address[0]
 
         def _cookie_token(self):
             ruw = self.headers.get("Cookie")
@@ -340,11 +349,11 @@ def _maak_afhandelaar(dashboard: Dashboard):
                 return
             if not O.controleer_wachtwoord(gegevens.get("wachtwoord", ""), opgeslagen):
                 dashboard.opslag.log("login_fout", gebruiker="beheer",
-                                     ip=self.client_address[0], bericht="dashboard")
+                                     ip=self._cli_ent_ip(), bericht="dashboard")
                 self._fout(401, "Onjuist wachtwoord.")
                 return
             token = dashboard.nieuwe_sessie()
-            dashboard.opslag.log("login", gebruiker="beheer", ip=self.client_address[0],
+            dashboard.opslag.log("login", gebruiker="beheer", ip=self._cli_ent_ip(),
                                  bericht="dashboard")
             self._json({"ok": True}, extra_headers={
                 "Set-Cookie": "werdens_ftp_sessie=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d"
@@ -390,6 +399,16 @@ def _maak_afhandelaar(dashboard: Dashboard):
                 veilig["map"] = dashboard.opslag.ftpmap()
                 veilig["adressen"] = self._adressen()
                 self._json(veilig)
+            elif pad == "/api/opslag":
+                vraag = self._vraag()
+                if vraag.get("pad"):
+                    uitslag = dashboard.opslag.controleer_opslag(vraag["pad"][0])
+                    uitslag["vrij_tekst"] = O.leesbaar(uitslag["vrij"])
+                    uitslag["grootte_tekst"] = O.leesbaar(uitslag["grootte"])
+                    self._json(uitslag)
+                else:
+                    self._json({"huidig": dashboard.opslag.ftpmap(),
+                                "standaard": os.path.join(dashboard.opslag.bewaarmap, "ftpmap")})
             elif pad == "/api/sessies":
                 self._json({"sessies": dashboard.ftpserver.sessieoverzicht()})
             else:
@@ -405,6 +424,8 @@ def _maak_afhandelaar(dashboard: Dashboard):
                 self._upload()
             elif pad == "/api/bestanden/map":
                 self._map_maken()
+            elif pad == "/api/bestanden/rechten":
+                self._rechten_zetten()
             elif pad == "/api/bestanden":
                 self._verwijder()
             elif pad == "/api/instellingen":
@@ -418,6 +439,8 @@ def _maak_afhandelaar(dashboard: Dashboard):
             elif pad == "/api/server/herstart":
                 ok = dashboard.ftpserver.herstart()
                 self._json({"ok": ok, "fout": dashboard.ftpserver.fout, "status": self._status()})
+            elif pad == "/api/opslag":
+                self._opslag_zetten()
             elif pad == "/api/logboek":
                 dashboard.opslag.wis_logboek()
                 self._json({"ok": True})
@@ -454,6 +477,12 @@ def _maak_afhandelaar(dashboard: Dashboard):
                 "adressen": self._adressen(),
                 "anoniem": bool(inst.get("anoniem")),
                 "wachtwoord_ingesteld": bool(inst.get("beheer_wachtwoord_hash")),
+                "opslag": inst.get("map") or ftpmap,
+                "eigen_opslag": bool(inst.get("map")),
+                "inleveren_aan": bool(inst.get("inleveren_aan", True)),
+                "publieke_poort": inst.get("publieke_poort"),
+                "publieke_basis": inst.get("publieke_basis") or "",
+                "vertrouw_proxy": bool(inst.get("vertrouw_proxy")),
             }
 
         def _accounts(self):
@@ -464,6 +493,8 @@ def _maak_afhandelaar(dashboard: Dashboard):
                 gebruikt, bytes_ = O.map_grootte(dashboard.opslag.home_van(account))
                 account["bestanden"] = gebruikt
                 account["grootte"] = O.leesbaar(bytes_)
+                account["inleverlink"] = (dashboard.inlever.link_van(account)
+                                          if dashboard.inlever else "")
                 uit.append(account)
             return uit
 
@@ -476,7 +507,7 @@ def _maak_afhandelaar(dashboard: Dashboard):
                 self._fout(400, str(fout))
                 return
             record.pop("hash", None)
-            dashboard.opslag.log("map", gebruiker="beheer", ip=self.client_address[0],
+            dashboard.opslag.log("map", gebruiker="beheer", ip=self._cli_ent_ip(),
                                  bericht="account %s opgeslagen" % record["naam"])
             self._json({"ok": True, "account": record}, 201)
 
@@ -488,7 +519,7 @@ def _maak_afhandelaar(dashboard: Dashboard):
             naam = urllib.parse.unquote(delen[2])
             if methode == "DELETE":
                 if dashboard.opslag.verwijder_account(naam):
-                    dashboard.opslag.log("map", gebruiker="beheer", ip=self.client_address[0],
+                    dashboard.opslag.log("map", gebruiker="beheer", ip=self._cli_ent_ip(),
                                          bericht="account %s verwijderd" % naam)
                     self._json({"ok": True})
                 else:
@@ -502,6 +533,14 @@ def _maak_afhandelaar(dashboard: Dashboard):
                     return
                 dashboard.opslag.bewaar_account(account, nieuw)
                 self._json({"ok": True, "wachtwoord": nieuw})
+                return
+            if len(delen) >= 4 and delen[3] == "token":
+                try:
+                    token = dashboard.opslag.nieuw_token(naam)
+                except ValueError:
+                    self._fout(404, "Account niet gevonden.")
+                    return
+                self._json({"ok": True, "token": token})
                 return
             if len(delen) >= 4 and delen[3] == "uitnodiging":
                 self._json({"tekst": self._uitnodiging(naam)})
@@ -561,6 +600,7 @@ def _maak_afhandelaar(dashboard: Dashboard):
                         "grootte": 0 if os.path.isdir(volledig) else st.st_size,
                         "grootte_tekst": "" if os.path.isdir(volledig) else O.leesbaar(st.st_size),
                         "gewijzigd": time.strftime("%d-%m-%Y %H:%M", time.localtime(st.st_mtime)),
+                        "rechten": oct(st.st_mode & 0o777)[2:].rjust(3, "0"),
                         "pad": posixpath.join(virtueel.rstrip("/") or "/", naam).replace("//", "/"),
                     })
             except OSError:
@@ -595,7 +635,7 @@ def _maak_afhandelaar(dashboard: Dashboard):
             os.makedirs(os.path.dirname(echt), exist_ok=True)
             with open(echt, "wb") as fh:
                 fh.write(gegevens)
-            dashboard.opslag.log("upload", gebruiker="beheer", ip=self.client_address[0],
+            dashboard.opslag.log("upload", gebruiker="beheer", ip=self._cli_ent_ip(),
                                  pad=posixpath.join(pad, naam), bytes_=len(gegevens),
                                  bericht="via dashboard")
             self._json({"ok": True, "bytes": len(gegevens)})
@@ -613,6 +653,27 @@ def _maak_afhandelaar(dashboard: Dashboard):
                 self._fout(500, "Map maken mislukt: %s" % fout)
                 return
             self._json({"ok": True})
+
+        def _rechten_zetten(self):
+            gegevens = self._jsonlichaam()
+            virtueel = gegevens.get("pad") or ""
+            modus = str(gegevens.get("modus") or "").strip()
+            if len(modus) not in (3, 4) or any(c not in "01234567" for c in modus):
+                self._fout(400, "Gebruik drie cijfers, bijvoorbeeld 644 of 755.")
+                return
+            echt = self._veilig(virtueel)
+            if echt is None or not os.path.exists(echt):
+                self._fout(404, "Bestaat niet.")
+                return
+            try:
+                os.chmod(echt, int(modus, 8))
+            except (OSError, NotImplementedError) as fout:
+                self._fout(500, "Rechten wijzigen mislukt: %s" % fout)
+                return
+            werkelijk = oct(os.stat(echt).st_mode & 0o777)[2:].rjust(3, "0")
+            dashboard.opslag.log("map", gebruiker="beheer", ip=self._cli_ent_ip(),
+                                 pad=virtueel, bericht="rechten naar %s" % werkelijk)
+            self._json({"ok": True, "rechten": werkelijk})
 
         def _verwijder(self):
             vraag = self._vraag()
@@ -632,9 +693,28 @@ def _maak_afhandelaar(dashboard: Dashboard):
             except OSError as fout:
                 self._fout(500, "Verwijderen mislukt: %s" % fout)
                 return
-            dashboard.opslag.log("verwijder", gebruiker="beheer", ip=self.client_address[0],
+            dashboard.opslag.log("verwijder", gebruiker="beheer", ip=self._cli_ent_ip(),
                                  pad=virtueel, bericht="via dashboard")
             self._json({"ok": True})
+
+        # --- opslaglocatie ----------------------------------------------------
+
+        def _opslag_zetten(self):
+            gegevens = self._jsonlichaam()
+            pad = (gegevens.get("pad") or "").strip()
+            if not pad:
+                self._fout(400, "Geef een map op.")
+                return
+            try:
+                uitslag = dashboard.opslag.zet_ftpmap(pad, bool(gegevens.get("verplaats")))
+            except (ValueError, OSError) as fout:
+                self._fout(400, str(fout))
+                return
+            dashboard.opslag.log("map", gebruiker="beheer", ip=self._cli_ent_ip(),
+                                 bericht="opslaglocatie gewijzigd naar %s" % uitslag["pad"])
+            uitslag["vrij_tekst"] = O.leesbaar(uitslag["vrij"])
+            uitslag["grootte_tekst"] = O.leesbaar(uitslag["grootte"])
+            self._json({"ok": True, **uitslag})
 
         # --- instellingen -----------------------------------------------------
 
@@ -665,10 +745,11 @@ def _maak_afhandelaar(dashboard: Dashboard):
             herstart = any(
                 oude.get(s) != dashboard.opslag.instellingen().get(s)
                 for s in ("poort", "bind", "ftps", "tls_min", "passief_van",
-                          "passief_tot", "extern_adres"))
+                          "passief_tot", "extern_adres", "publieke_poort",
+                          "publieke_bind", "inleveren_aan", "extra_servers"))
             if herstart and dashboard.ftpserver.loopt():
                 dashboard.ftpserver.herstart()
-            dashboard.opslag.log("map", gebruiker="beheer", ip=self.client_address[0],
+            dashboard.opslag.log("map", gebruiker="beheer", ip=self._cli_ent_ip(),
                                  bericht="instellingen opgeslagen")
             self._json({"ok": True, "server_herstart": herstart})
 

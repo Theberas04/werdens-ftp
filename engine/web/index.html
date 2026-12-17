@@ -75,6 +75,8 @@
   .melding{margin-top:12px;padding:10px 13px;border-radius:9px;font-size:13.5px;display:none}
   .melding.ok{background:#e6f7ef;color:#14663d;display:block}
   .melding.fout{background:#fdecec;color:#a02626;display:block}
+  td.rij{gap:6px}
+  td.rij .knop{padding:6px 10px;font-size:13px;white-space:nowrap}
   .kruimel{font-size:13.5px;color:var(--zacht);margin-bottom:10px;word-break:break-all}
   .kruimel a{cursor:pointer}
   .sleepvlak{border:2px dashed var(--lijn);border-radius:12px;padding:20px;text-align:center;
@@ -235,6 +237,8 @@ async function laadOverzicht(){
               fmt(d.statistieken.upload_bytes_totaal) + " in " + d.bestanden + " bestanden")}
       ${kaart("Accounts", d.accounts, d.anoniem ? "anonieme toegang staat aan" : "geen anonieme toegang")}
       ${kaart("Schijf vrij", d.vrij_tekst, "map " + esc(d.map))}
+      ${kaart("Inleveren", d.inleveren_aan ? "Aan" : "Uit",
+              d.inleveren_aan ? "poort " + d.publieke_poort : "geen publieke links")}
     </div>
     <div class="blok">
       <h2>Actieve verbindingen</h2>
@@ -279,16 +283,16 @@ async function laadAccounts(){
     </div>
     <div class="blok">
       <table><thead><tr><th>Gebruiker</th><th>Type</th><th>Rechten</th>
-        <th class="verberg-mobiel">Bestanden</th><th>Status</th>
-        <th class="verberg-mobiel">Laatste login</th><th></th></tr></thead><tbody>
+        <th class="verberg-mobiel">Bestanden</th><th>Status</th><th></th></tr></thead><tbody>
       ${d.accounts.map(a => `<tr>
-        <td><strong>${esc(a.naam)}</strong>${a.notitie?`<div class="muted">${esc(a.notitie)}</div>`:""}</td>
+        <td><strong>${esc(a.naam)}</strong>
+          <div class="muted">${a.notitie?esc(a.notitie):""}${a.notitie?" · ":""}laatst: ${esc(a.laatste_login||"nooit")}</div></td>
         <td><span class="chip info">${esc(a.type)}</span></td>
         <td class="mono">${esc(a.rechten_effectief)}</td>
         <td class="verberg-mobiel">${a.bestanden} · ${esc(a.grootte)}</td>
         <td><span class="chip ${a.aan?"aan":"uit"}">${a.aan?"actief":"uit"}</span></td>
-        <td class="verberg-mobiel muted">${esc(a.laatste_login||"nooit")}</td>
-        <td class="rij">
+        <td class="rij" style="flex-wrap:nowrap;justify-content:flex-end">
+          <button class="knop zacht" data-inleverlink="${esc(a.naam)}">Inleverlink</button>
           <button class="knop zacht" data-uitnodiging="${esc(a.naam)}">Uitnodiging</button>
           <button class="knop zacht" data-bewerken="${esc(a.naam)}">Bewerken</button>
           <button class="knop gevaar" data-verwijderen="${esc(a.naam)}">Verwijderen</button>
@@ -304,6 +308,25 @@ async function laadAccounts(){
       if (!confirm("Account " + k.dataset.verwijderen + " verwijderen? De bestanden blijven staan.")) return;
       await api("/api/accounts/" + encodeURIComponent(k.dataset.verwijderen), {method:"DELETE"});
       laadAccounts();
+    });
+  document.querySelectorAll("[data-inleverlink]").forEach(k =>
+    k.onclick = async () => {
+      const account = d.accounts.find(a => a.naam === k.dataset.inleverlink);
+      dialoog("Inleverlink voor " + k.dataset.inleverlink,
+        `<p class="muted" style="margin-top:0">Stuur deze link naar de verzender. Die opent hem in de
+          browser en sleept de bestanden erin — geen FileZilla nodig, en uw IP-adres blijft verborgen
+          als de link via de Cloudflare Tunnel loopt.</p>
+         <pre class="uitnodiging" id="linkVak">${esc(account.inleverlink || "Inleverpagina staat uit")}</pre>
+         <div class="muted" style="margin-top:10px">Deze link is persoonlijk: hij hoort bij dit account.</div>`,
+        [["Kopiëren", async () => {
+            const tekst = document.getElementById("linkVak").textContent;
+            await navigator.clipboard.writeText(tekst);
+          }, "knop"],
+         ["Nieuwe link maken", async () => {
+            if (!confirm("De oude link werkt daarna niet meer. Doorgaan?")) return;
+            await api("/api/accounts/" + encodeURIComponent(k.dataset.inleverlink) + "/token", {json:{}});
+            document.getElementById("dialoog").close(); laadAccounts();
+          }, "knop zacht"]]);
     });
   document.querySelectorAll("[data-uitnodiging]").forEach(k =>
     k.onclick = async () => {
@@ -370,16 +393,18 @@ async function laadBestanden(){
       <button class="knop zacht" id="mapKnop" style="margin-left:6px">Nieuwe map</button></div>
     <div class="blok">
       <div class="kruimel" id="kruimel"></div>
-      <table><thead><tr><th>Naam</th><th>Grootte</th>
+      <table><thead><tr><th>Naam</th><th>Grootte</th><th>Rechten</th>
         <th class="verberg-mobiel">Gewijzigd</th><th></th></tr></thead><tbody>
       ${d.rijen.map(r => `<tr>
         <td>${r.map
           ? `<a data-map="${esc(r.pad)}" style="cursor:pointer">📁 ${esc(r.naam)}</a>`
           : `📄 ${esc(r.naam)}`}</td>
         <td>${esc(r.grootte_tekst)}</td>
+        <td class="mono">${esc(r.rechten || "")}</td>
         <td class="verberg-mobiel muted">${esc(r.gewijzigd)}</td>
         <td class="rij">
           ${r.map ? "" : `<a class="knop zacht" href="/api/bestanden/download?pad=${encodeURIComponent(r.pad)}">Downloaden</a>`}
+          <button class="knop zacht" data-rechten="${esc(r.pad)}" data-modus="${esc(r.rechten || "644")}">Rechten</button>
           <button class="knop gevaar" data-weg="${esc(r.pad)}">Verwijderen</button>
         </td></tr>`).join("")}
       </tbody></table>
@@ -388,6 +413,8 @@ async function laadBestanden(){
   tekenKruimel(d.pad);
   document.querySelectorAll("[data-map]").forEach(a =>
     a.onclick = () => { kruimelpad = a.dataset.map; laadBestanden(); });
+  document.querySelectorAll("[data-rechten]").forEach(k =>
+    k.onclick = () => rechtenDialoog(k.dataset.rechten, k.dataset.modus));
   document.querySelectorAll("[data-weg]").forEach(k =>
     k.onclick = async () => {
       if (!confirm("Verwijderen: " + k.dataset.weg + "?")) return;
@@ -422,6 +449,34 @@ function tekenKruimel(pad){
   document.querySelectorAll("[data-kruimel]").forEach(a =>
     a.onclick = () => { kruimelpad = a.dataset.kruimel; laadBestanden(); });
 }
+function rechtenDialoog(pad, modus){
+  const velden = [["7","lezen, schrijven, uitvoeren"],["6","lezen en schrijven"],
+                  ["5","lezen en uitvoeren"],["4","alleen lezen"],
+                  ["3","schrijven en uitvoeren"],["2","alleen schrijven"],
+                  ["1","alleen uitvoeren"],["0","geen rechten"]];
+  const keuze = (id, label, huidig) => `
+    <div class="veld" style="margin-bottom:8px"><label>${label}</label>
+      <select id="${id}">${velden.map(([w, t]) =>
+        `<option value="${w}" ${huidig===w?"selected":""}>${w} — ${t}</option>`).join("")}</select></div>`;
+  dialoog("Rechten van " + pad.split("/").pop(),
+    `<p class="muted" style="margin-top:0">Rechten in cijfers, zoals bij <span class="mono">chmod</span>:
+      eigenaar, groep, overige.</p>
+     ${keuze("rmEigen", "Eigenaar", (modus||"644")[0])}
+     ${keuze("rmGroep", "Groep", (modus||"644")[1])}
+     ${keuze("rmRest", "Overige", (modus||"644")[2])}
+     <p class="muted">Op Windows kent het bestandssysteem alleen lezen of lezen-en-schrijven;
+       daar wordt het resultaat afgerond.</p>`,
+    [["Opslaan", async () => {
+      const cijfer = document.getElementById("rmEigen").value
+        + document.getElementById("rmGroep").value
+        + document.getElementById("rmRest").value;
+      try {
+        await api("/api/bestanden/rechten", {json:{pad, modus:cijfer}});
+        document.getElementById("dialoog").close(); laadBestanden();
+      } catch (fout){ alert("Mislukt: " + fout.message); }
+    }, "knop"]]);
+}
+
 async function uploadBestanden(bestanden){
   for (const bestand of bestanden){
     await fetch("/api/bestanden/upload?pad=" + encodeURIComponent(kruimelpad) +
@@ -444,7 +499,7 @@ function logTabel(gebeurtenissen){
       <td class="mono">${esc(g.tijd)}</td>
       <td><span class="chip ${g.soort==="upload"?"aan":(g.soort==="geweigerd"||g.soort==="login_fout")?"uit":"grijs"}">${esc(namen[g.soort]||g.soort)}</span></td>
       <td>${esc(g.gebruiker||"—")}</td>
-      <td class="verberg-mobiel mono">${esc(g.ip||"—")}</td>
+      <td class="verberg-mobiel mono">${esc(g.ip||"—")}${g.host?`<div class="muted">${esc(g.host)}</div>`:""}</td>
       <td class="mono">${esc(g.pad||g.bericht||"")}</td>
       <td class="verberg-mobiel">${g.bytes?fmt(g.bytes):""}</td></tr>`).join("") +
     `</tbody></table>`;
@@ -543,6 +598,32 @@ async function laadInstellingen(){
         <textarea id="anoniem_welkom" rows="2">${esc(i.anoniem_welkom)}</textarea></div>
     </div>
     <div class="blok">
+      <h2>Rechten per map</h2>
+      <p class="muted" style="margin-top:0">Beperk wat er in een bepaalde map mag, ongeacht de rechten
+        van het account. Eén regel per map: <span class="mono">pad: rechten</span>, met het pad vanaf de
+        FTP-map. Een <span class="mono">-</span> betekent geen toegang. De regel met het langste pad wint
+        en geldt ook voor alles eronder.</p>
+      <div class="veld"><label>Regels</label>
+        <textarea id="mapregels" rows="5" placeholder="leverancier-jan/intern: lr&#10;archief/vertrouwelijk: -">${esc(i.mapregels)}</textarea>
+        <div class="muted">Letters: l opsommen, r downloaden, w uploaden, a bijvoegen, d verwijderen,
+          f hernoemen, m map maken. Binnengaan in de map mag altijd; <span class="mono">-</span> sluit
+          de map volledig.</div></div>
+    </div>
+    <div class="blok">
+      <h2>Extra servers</h2>
+      <p class="muted" style="margin-top:0">Een tweede (of derde) FTP-poort met een eigen hoofdmap — handig
+        om bijvoorbeeld klanten iets anders te laten zien dan uzelf. Eén regel per server:
+        <span class="mono">naam | poort | map | welkomsttekst</span>. Laat de map leeg om een eigen
+        submap in de FTP-map te gebruiken.</p>
+      <div class="veld"><label>Servers</label>
+        <textarea id="extra_servers" rows="4" placeholder="klanten | 2122 | /mnt/nas/klanten | Welkom bij de klantenserver">${esc(i.extra_servers)}</textarea></div>
+    </div>
+    <div class="blok">
+      <h2>Logboek</h2>
+      ${aan("reverse_dns","Hostnaam van de bezoeker opzoeken (reverse-DNS)",
+            "Zet het adres om in een naam, bijvoorbeeld een bedrijfsnaam.")}
+    </div>
+    <div class="blok">
       <h2>Berichten</h2>
       <div class="veld"><label>Welkomstbericht bij inloggen</label>
         <textarea id="welkom" rows="2">${esc(i.welkom)}</textarea></div>
@@ -552,6 +633,41 @@ async function laadInstellingen(){
         ${veld("afscheid","Bericht bij afsluiten")}
         ${veld("weiger_bericht","Bericht bij weigering")}
       </div>
+    </div>
+    <div class="blok">
+      <h2>Opslaglocatie</h2>
+      <p class="muted" style="margin-top:0">Waar de bestanden terechtkomen. Kies hier een map op een
+        NAS die u eerder hebt gekoppeld.</p>
+      <div class="veld"><label>Map</label>
+        <input id="opslagPad" value="${esc(i.map || "")}" placeholder="/mnt/nas/werdens-ftp"></div>
+      <div class="rij" style="margin-bottom:12px">
+        <button class="knop zacht" id="opslagControle">Controleren</button>
+        <button class="knop" id="opslagZet">Deze map gebruiken</button>
+        <label class="schakel" style="margin-left:4px"><input type="checkbox" id="opslagVerplaats">
+          bestaande bestanden meeverhuizen</label>
+      </div>
+      <div id="opslagUitslag"></div>
+      <div class="muted">NAS koppelen gaat buiten de app om: op Windows een netwerkschijf of een pad als
+        <span class="mono">\\NAS\werdens-ftp</span>, in een LXC een NFS- of SMB-mount (of een map die
+        van de Proxmox-host is doorgemount). Zie <span class="mono">docs/nas-koppelen.md</span>.</div>
+    </div>
+    <div class="blok">
+      <h2>Inleverpagina en Cloudflare Tunnel</h2>
+      <p class="muted" style="margin-top:0">De inleverpagina is een eigen poort waarop iemand in de
+        browser bestanden kan neerzetten. Hang díe poort aan de tunnel: dan blijft uw IP-adres
+        verborgen en hoeft de verzender niets te installeren.</p>
+      ${aan("inleveren_aan","Inleverpagina aanbieden")}
+      <div class="veldrij">
+        ${veld("publieke_poort","Poort van de inleverpagina","number","Standaard 8082.")}
+        ${veld("publieke_basis","Publieke adres (https)","text","Bijvoorbeeld https://inleveren.uwdomein.nl — dit komt in de links te staan.")}
+      </div>
+      ${veld("publieke_bind","Luisteradres van de inleverpagina")}
+      ${aan("vertrouw_proxy","Vertrouw CF-Connecting-IP / X-Forwarded-For",
+            "Alleen aanzetten als de inleverpagina achter de Cloudflare Tunnel hangt; anders kan een bezoeker zijn eigen adres verzinnen.")}
+      ${aan("https_only","Sessiecookie alleen over https","Aanzetten als u het dashboard via https bezoekt.")}
+      <div class="muted" style="margin-top:8px">De FTP-server zelf kan níet door een gratis Cloudflare
+        Tunnel: FTP is geen HTTP, en de bezoeker zou dan ook <span class="mono">cloudflared</span>
+        moeten installeren. Daarom loopt het inleveren via deze pagina.</div>
     </div>
     <div class="blok">
       <h2>Beheerdashboard</h2>
@@ -568,15 +684,48 @@ async function laadInstellingen(){
       <button class="knop" id="opslaanKnop">Instellingen opslaan</button>
       <span class="melding" id="instMelding"></span>
     </div>`;
+  const controleerOpslag = async () => {
+    const pad = document.getElementById("opslagPad").value.trim();
+    const vak = document.getElementById("opslagUitslag");
+    if (!pad){ vak.innerHTML = ""; return null; }
+    const r = await api("/api/opslag?pad=" + encodeURIComponent(pad));
+    if (r.schrijfbaar){
+      vak.innerHTML = `<div class="melding ok" style="display:block">Map is bruikbaar —
+        ${esc(r.vrij_tekst)} vrij, ${r.bestanden} bestand(en), ${esc(r.grootte_tekst)} in gebruik.</div>`;
+    } else {
+      vak.innerHTML = `<div class="melding fout" style="display:block">${esc(r.fout || "Niet bruikbaar.")}</div>`;
+    }
+    return r;
+  };
+  document.getElementById("opslagControle").onclick = controleerOpslag;
+  document.getElementById("opslagZet").onclick = async () => {
+    const pad = document.getElementById("opslagPad").value.trim();
+    if (!pad) return;
+    const verplaats = document.getElementById("opslagVerplaats").checked;
+    if (!confirm("Bestanden vanaf nu opslaan in:\n" + pad + "\n\n" + (verplaats
+        ? "Bestaande bestanden worden mee verhuisd." : "Bestaande bestanden blijven waar ze staan."))) return;
+    try {
+      const r = await api("/api/opslag", {json:{pad, verplaats}});
+      document.getElementById("opslagUitslag").innerHTML =
+        `<div class="melding ok" style="display:block">Opgeslagen.` +
+        (r.verplaatst ? ` ${r.verplaatst} accountmap(pen) verhuisd.` : "") + `</div>`;
+    } catch (fout){
+      document.getElementById("opslagUitslag").innerHTML =
+        `<div class="melding fout" style="display:block">${esc(fout.message)}</div>`;
+    }
+  };
+
   document.getElementById("opslaanKnop").onclick = async () => {
     const sleutels = ["server_naam","poort","bind","extern_adres","passief_van","passief_tot",
       "max_sessies","max_per_ip","max_inlogpogingen","timeout_login","timeout_idle","timeout_data",
       "snelheid_kbs","max_bestandsgrootte_mb","tls_min","blokkeer_patronen","toegang_allow",
       "toegang_deny","anoniem_map","anoniem_welkom","welkom","welkom_map","afscheid",
-      "weiger_bericht","beheer_poort","beheer_bind"];
+      "weiger_bericht","beheer_poort","beheer_bind","publieke_poort","publieke_bind",
+      "publieke_basis","mapregels","extra_servers"];
     const gegevens = {};
     sleutels.forEach(k => { const el = document.getElementById(k); if (el) gegevens[k] = el.value; });
-    ["ftps","tls_verplicht","overschrijven","verborgen_bestanden","anoniem"].forEach(k =>
+    ["ftps","tls_verplicht","overschrijven","verborgen_bestanden","anoniem",
+     "inleveren_aan","vertrouw_proxy","https_only","reverse_dns"].forEach(k =>
       gegevens[k] = document.getElementById(k).checked);
     const ww = document.getElementById("nieuw_wachtwoord").value;
     if (ww) gegevens.nieuw_wachtwoord = ww;

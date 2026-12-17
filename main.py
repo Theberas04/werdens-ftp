@@ -24,6 +24,7 @@ if HIER not in sys.path:
 from engine import versie  # noqa: E402
 from engine.dashboard import Dashboard  # noqa: E402
 from engine.ftpserver import FTPServer  # noqa: E402
+from engine.inleveren import InleverServer  # noqa: E402
 from engine.opslag import Opslag  # noqa: E402
 
 
@@ -65,10 +66,19 @@ def maak_opslag(pad: str, ftp_poort=None, beheer_poort=None) -> Opslag:
 def start(pad: str, ftp_poort=None, beheer_poort=None, open_browser=True, log=print):
     opslag = maak_opslag(pad, ftp_poort, beheer_poort)
     server = FTPServer(opslag, log=lambda b: log("[ftp] " + b))
-    dashboard = Dashboard(opslag, server, log=lambda b: log("[dashboard] " + b))
+    inlever = InleverServer(opslag, server, log=lambda b: log("[inleveren] " + b))
+    dashboard = Dashboard(opslag, server, inlever, log=lambda b: log("[dashboard] " + b))
 
     if not server.start():
         log("[ftp] %s" % (server.fout or "kon niet starten"))
+    if inlever.start():
+        log("Inleverpagina:   http://127.0.0.1:%s/  (publiek, alleen uploaden)"
+            % inlever.poort)
+    elif opslag.instellingen().get("inleveren_aan", True):
+        log("[inleveren] kon niet starten op poort %s"
+            % opslag.instellingen().get("publieke_poort"))
+    else:
+        log("Inleverpagina:   uitgeschakeld")
     if not dashboard.start():
         log("[dashboard] kon niet starten op poort %s"
             % opslag.instellingen().get("beheer_poort"))
@@ -77,6 +87,7 @@ def start(pad: str, ftp_poort=None, beheer_poort=None, open_browser=True, log=pr
     adres = "http://127.0.0.1:%s/" % dashboard.poort
     log("Beheerdashboard: %s" % adres)
     log("Gegevensmap:     %s" % opslag.bewaarmap)
+    log("Opslag FTP:      %s" % opslag.ftpmap())
     if open_browser:
         threading.Thread(target=lambda: (time.sleep(0.8), _open(adres)), daemon=True).start()
     return opslag, server, dashboard, True
@@ -125,6 +136,10 @@ def main(argv=None) -> int:
     finally:
         server.stop()
         dashboard.stop()
+        # Het dashboard kent de inleverserver; zo hoeft start() er geen vijfde
+        # waarde bij te krijgen.
+        if getattr(dashboard, "inlever", None) is not None:
+            dashboard.inlever.stop()
         opslag.sluit()
     return 0
 

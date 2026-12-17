@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bestanden inleveren — Werdens Media</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/assets/favicon.svg">
+<style>
+  :root{
+    --bg:#f4f7fb; --kaart:#fff; --lijn:#e3eaf4; --tekst:#0f172a; --zacht:#5b6b83;
+    --accent:#2ea3f2; --diep:#1e73be; --groen:#1a9d5f; --rood:#d64545;
+    --merk:linear-gradient(90deg,#5ff0e8,#2ea3f2,#1e73be);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--bg);color:var(--tekst);
+       font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+       display:flex;flex-direction:column;align-items:center;padding:28px 16px 60px}
+  .merkstreep{width:100%;max-width:660px;height:4px;background:var(--merk);border-radius:3px;margin-bottom:22px}
+  .kop{display:flex;align-items:center;gap:14px;width:100%;max-width:660px;margin-bottom:20px}
+  .kop img{height:38px}
+  .kop .naam{font-size:16px;font-weight:700}
+  .kop .tag{font-size:11px;letter-spacing:.14em;color:var(--zacht);text-transform:uppercase}
+  .kaart{background:var(--kaart);border:1px solid var(--lijn);border-radius:18px;padding:26px;
+         width:100%;max-width:660px;box-shadow:0 1px 2px rgba(15,23,42,.05),0 10px 30px rgba(15,23,42,.06)}
+  h1{font-size:21px;margin:0 0 6px;letter-spacing:-.01em}
+  .intro{color:var(--zacht);margin:0 0 20px;font-size:15px}
+  .sleep{border:2px dashed var(--lijn);border-radius:14px;padding:34px 20px;text-align:center;
+         color:var(--zacht);cursor:pointer;transition:border-color .15s,background .15s}
+  .sleep.over{border-color:var(--accent);background:#f2f9ff;color:var(--diep)}
+  .sleep strong{color:var(--diep);font-weight:650}
+  .sleep .groot{font-size:30px;margin-bottom:6px}
+  input[type=file]{display:none}
+  .lijst{margin-top:18px}
+  .rij{display:flex;align-items:center;gap:12px;padding:11px 13px;border:1px solid var(--lijn);
+       border-radius:11px;margin-bottom:9px;background:#fbfdff}
+  .rij .icoon{flex:none;width:26px;height:26px;border-radius:8px;display:flex;align-items:center;
+              justify-content:center;font-size:13px;font-weight:700;background:#eef4fb;color:var(--diep)}
+  .rij.klaar .icoon{background:#e6f7ef;color:var(--groen)}
+  .rij.mis .icoon{background:#fdecec;color:var(--rood)}
+  .rij .tekst{flex:1;min-width:0}
+  .rij .naam{font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rij .bij{font-size:12.5px;color:var(--zacht)}
+  .voortgang{height:4px;background:#e8eef7;border-radius:3px;margin-top:6px;overflow:hidden}
+  .voortgang i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  .melding{margin-top:16px;padding:12px 15px;border-radius:11px;font-size:14px;display:none}
+  .melding.ok{background:#e6f7ef;color:#14663d;display:block}
+  .melding.fout{background:#fdecec;color:#a02626;display:block}
+  .voet{width:100%;max-width:660px;margin-top:18px;font-size:12.5px;color:var(--zacht);text-align:center}
+  @media(max-width:520px){body{padding:18px 12px 40px}.kaart{padding:20px}}
+</style>
+</head>
+<body>
+  <div class="merkstreep"></div>
+  <div class="kop">
+    <img src="/assets/logo.png" alt="Werdens Media">
+    <div><div class="naam">Werdens Media</div><div class="tag">Bestanden inleveren</div></div>
+  </div>
+
+  <div class="kaart">
+    <h1>Uw bestanden naar Werdens Media</h1>
+    <p class="intro" id="intro">Sleep uw bestanden hierheen of kies ze van uw computer. U hoeft niets te installeren.</p>
+
+    <div class="sleep" id="sleep">
+      <div class="groot">⬆</div>
+      <div><strong>Sleep bestanden hierheen</strong></div>
+      <div style="font-size:13.5px;margin-top:4px">of klik om ze te kiezen</div>
+    </div>
+    <input type="file" id="kiezer" multiple>
+
+    <div class="lijst" id="lijst"></div>
+    <div class="melding" id="melding"></div>
+  </div>
+
+  <div class="voet">Uw bestanden komen in een eigen map, alleen zichtbaar voor Werdens Media.</div>
+
+<script>
+"use strict";
+const token = decodeURIComponent(location.pathname.replace(/\/+$/, "").split("/").pop());
+const sleep = document.getElementById("sleep");
+const kiezer = document.getElementById("kiezer");
+const lijst = document.getElementById("lijst");
+const meldingVak = document.getElementById("melding");
+let maxMb = 0, blokkeer = [];
+
+function fmt(n){
+  if (!n) return "0 B";
+  const e = ["B","kB","MB","GB","TB"]; let i = 0;
+  while (n >= 1024 && i < e.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n : n.toFixed(1)) + " " + e[i];
+}
+function melding(tekst, soort){
+  meldingVak.className = "melding " + (soort || "ok");
+  meldingVak.textContent = tekst;
+}
+
+fetch("/api/inleveren/" + encodeURIComponent(token)).then(r => r.json()).then(d => {
+  if (d.fout) { melding(d.fout, "fout"); sleep.style.display = "none"; return; }
+  maxMb = d.max_mb || 0; blokkeer = d.blokkeer || [];
+  document.getElementById("intro").textContent =
+    "Sleep uw bestanden hierheen of kies ze van uw computer. U hoeft niets te installeren." +
+    (maxMb ? " Maximaal " + maxMb + " MB per bestand." : "");
+}).catch(() => {});
+
+function geblokkeerd(naam){
+  const laag = naam.toLowerCase();
+  return blokkeer.some(p => {
+    if (p.startsWith("*.")) return laag.endsWith(p.slice(1));
+    return laag === p;
+  });
+}
+
+sleep.onclick = () => kiezer.click();
+kiezer.onchange = () => { stuur(kiezer.files); kiezer.value = ""; };
+["dragenter","dragover"].forEach(n => sleep.addEventListener(n, e => {
+  e.preventDefault(); sleep.classList.add("over"); }));
+["dragleave","drop"].forEach(n => sleep.addEventListener(n, e => {
+  e.preventDefault(); sleep.classList.remove("over"); }));
+sleep.addEventListener("drop", e => stuur(e.dataTransfer.files));
+
+async function stuur(bestanden){
+  if (!bestanden || !bestanden.length) return;
+  let gelukt = 0, mislukt = 0;
+  for (const bestand of bestanden){
+    if (maxMb && bestand.size > maxMb * 1024 * 1024){
+      toonRij(bestand, "mis", "Groter dan " + maxMb + " MB");
+      mislukt++; continue;
+    }
+    if (geblokkeerd(bestand.name)){
+      toonRij(bestand, "mis", "Dit bestandstype mag niet");
+      mislukt++; continue;
+    }
+    const rij = toonRij(bestand, "", fmt(bestand.size));
+    try {
+      const antwoord = await fetch(
+        "/api/inleveren/" + encodeURIComponent(token) + "?naam=" + encodeURIComponent(bestand.name),
+        { method: "POST", body: bestand });
+      const gegevens = await antwoord.json().catch(() => ({}));
+      if (!antwoord.ok) throw new Error(gegevens.fout || "Mislukt (" + antwoord.status + ")");
+      rij.classList.add("klaar");
+      rij.querySelector(".icoon").textContent = "✓";
+      rij.querySelector(".voortgang").remove();
+      rij.querySelector(".bij").textContent = "Ontvangen — " + fmt(gegevens.bytes);
+      gelukt++;
+    } catch (fout){
+      rij.classList.add("mis");
+      rij.querySelector(".icoon").textContent = "!";
+      rij.querySelector(".voortgang").remove();
+      rij.querySelector(".bij").textContent = fout.message;
+      mislukt++;
+    }
+  }
+  if (gelukt && !mislukt) melding(gelukt + (gelukt === 1 ? " bestand ontvangen." : " bestanden ontvangen."), "ok");
+  else if (gelukt) melding(gelukt + " ontvangen, " + mislukt + " mislukt.", "fout");
+  else melding("Er is niets verstuurd. Probeer het opnieuw.", "fout");
+}
+
+function toonRij(bestand, klasse, bij){
+  const rij = document.createElement("div");
+  rij.className = "rij" + (klasse ? " " + klasse : "");
+  rij.innerHTML =
+    '<div class="icoon">' + (klasse === "mis" ? "!" : "…") + '</div>' +
+    '<div class="tekst"><div class="naam"></div><div class="bij"></div>' +
+    '<div class="voortgang"><i></i></div></div>';
+  rij.querySelector(".naam").textContent = bestand.name;
+  rij.querySelector(".bij").textContent = bij || "";
+  lijst.prepend(rij);
+  return rij;
+}
+</script>
+</body>
+</html>

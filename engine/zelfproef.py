@@ -71,6 +71,7 @@ def doe_zelftest(rapportpad: str, gegeven_map: str | None = None) -> int:
     from engine import opslag as O
     from engine.dashboard import Dashboard
     from engine.ftpserver import FTPServer
+    from engine.inleveren import InleverServer
     from engine import versie
 
     rapport = Rapport(rapportpad)
@@ -79,7 +80,7 @@ def doe_zelftest(rapportpad: str, gegeven_map: str | None = None) -> int:
     rapport.schrijf("Bevroren: %s" % bool(getattr(sys, "frozen", False)))
 
     werkmap = gegeven_map or tempfile.mkdtemp(prefix="werdens-ftp-proef-")
-    opslag = FTPServer_ = dashboard = None
+    opslag = dashboard = inlever = None
     fouten = []
     try:
         rapport.markeer("opslag en instellingen aanmaken")
@@ -90,6 +91,7 @@ def doe_zelftest(rapportpad: str, gegeven_map: str | None = None) -> int:
             "poort": ftp_poort, "bind": "127.0.0.1",
             "passief_van": passief, "passief_tot": passief,
             "beheer_poort": 0, "beheer_bind": "127.0.0.1",
+            "publieke_poort": 0, "publieke_bind": "127.0.0.1", "inleveren_aan": True,
             "beheer_wachtwoord_hash": O.hash_wachtwoord("proef-wachtwoord"),
         })
         opslag.bewaar_account({"naam": "proef", "type": "volledig"}, "proef123")
@@ -134,8 +136,43 @@ def doe_zelftest(rapportpad: str, gegeven_map: str | None = None) -> int:
         rapport.schrijf("   FTPS-overdracht ok (%s)" % beveiligd.sock.version())
         beveiligd.quit()
 
+        rapport.markeer("inleverpagina starten")
+        inlever = InleverServer(opslag)
+        if not inlever.start():
+            raise RuntimeError("inleverpagina startte niet")
+        token = opslag.token_van("proef")
+        basis_inlever = "http://127.0.0.1:%d" % inlever.poort
+
+        rapport.markeer("inleverpagina: uploaden via de persoonlijke link")
+        with urllib.request.urlopen(basis_inlever + "/inleveren/" + token, timeout=10) as antwoord:
+            pagina = antwoord.read().decode("utf-8")
+        if "Bestanden inleveren" not in pagina:
+            raise AssertionError("inleverpagina toont niet wat er verwacht wordt")
+        verzoek = urllib.request.Request(
+            basis_inlever + "/api/inleveren/" + token + "?naam=via-inlever.txt",
+            data=b"ingeleverd via de webpagina", method="POST")
+        with urllib.request.urlopen(verzoek, timeout=10) as antwoord:
+            uitslag = json.loads(antwoord.read().decode("utf-8"))
+        if not uitslag.get("ok"):
+            raise AssertionError("upload via inleverpagina mislukte: %r" % uitslag)
+        if not os.path.isfile(os.path.join(opslag.home_van(opslag.zoek_account("proef")),
+                                           "via-inlever.txt")):
+            raise AssertionError("bestand van de inleverpagina staat niet in de map")
+        rapport.schrijf("   inleverpagina ok (bestand ontvangen en opgeslagen)")
+
+        rapport.markeer("opslaglocatie controleren en wijzigen")
+        nieuwe_opslag = os.path.join(werkmap, "nas-proef")
+        os.makedirs(nieuwe_opslag, exist_ok=True)
+        uitslag = opslag.controleer_opslag(nieuwe_opslag)
+        if not uitslag["schrijfbaar"]:
+            raise AssertionError("opslagcontrole keurde een bestaande map af")
+        opslag.zet_ftpmap(nieuwe_opslag)
+        if not os.path.isdir(os.path.join(nieuwe_opslag, "proef")):
+            raise AssertionError("accountmap niet aangemaakt op de nieuwe opslag")
+        rapport.schrijf("   opslaglocatie ok (%s)" % nieuwe_opslag)
+
         rapport.markeer("dashboard starten")
-        dashboard = Dashboard(opslag, server)
+        dashboard = Dashboard(opslag, server, inlever)
         if not dashboard.start():
             raise RuntimeError("dashboard startte niet")
         basis = "http://127.0.0.1:%d" % dashboard.poort
@@ -206,6 +243,21 @@ def doe_zelftest(rapportpad: str, gegeven_map: str | None = None) -> int:
             raise AssertionError("upload via dashboard niet terug te vinden")
         rapport.schrijf("   bestandsbeheer ok")
 
+        rapport.markeer("dashboard: rechten wijzigen")
+        uitslag = post("/api/bestanden/rechten",
+                       {"pad": "/proef/via-dashboard.txt", "modus": "600"})
+        if not uitslag.get("ok"):
+            raise AssertionError("rechten wijzigen mislukte: %r" % uitslag)
+        rapport.schrijf("   rechten ok (nu %s)" % uitslag.get("rechten"))
+
+        rapport.markeer("per-map regels en extra servers")
+        opslag.bewaar_instellingen({"mapregels": "proef/afgesloten: -",
+                                    "extra_servers": ""})
+        regels = O.lees_mapregels(opslag.instellingen()["mapregels"])
+        if O.rechten_voor_pad("proef/afgesloten/x", "elradfmw", regels) != "":
+            raise AssertionError("per-map regel werkt niet")
+        rapport.schrijf("   per-map regels ok")
+
         rapport.markeer("dashboard: logboek en instellingen")
         gebeurtenissen = haal("/api/logboek?aantal=50")["gebeurtenissen"]
         soorten = {g["soort"] for g in gebeurtenissen}
@@ -236,6 +288,8 @@ def doe_zelftest(rapportpad: str, gegeven_map: str | None = None) -> int:
         try:
             if dashboard is not None:
                 dashboard.stop()
+            if inlever is not None:
+                inlever.stop()
             if opslag is not None:
                 opslag.sluit()
         except Exception:
