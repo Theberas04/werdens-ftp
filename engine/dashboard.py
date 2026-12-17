@@ -23,6 +23,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import netwerk as N
 from . import opslag as O
 from .ftpserver import veilig_pad, virtueel_pad, vriendelijke_naam
 
@@ -76,6 +77,7 @@ class Dashboard:
         self._vergrendeling = threading.Lock()
         self.httpd = None
         self.poort = None
+        self.fout = ""
         self._thread = None
 
     # --- sessies --------------------------------------------------------------
@@ -117,7 +119,9 @@ class Dashboard:
         try:
             self.httpd = ThreadingHTTPServer(adres, afhandelaar)
         except OSError as fout:
-            self._log("Dashboard kon niet starten op %s:%s — %s" % (adres[0], adres[1], fout))
+            melding = N.uitleg_bij_fout(adres[0], adres[1], fout)
+            self._log("Dashboard kon niet starten: " + melding)
+            self.fout = melding
             return False
         self.httpd.daemon_threads = True
         self.poort = self.httpd.server_address[1]
@@ -131,6 +135,31 @@ class Dashboard:
             self.httpd.shutdown()
             self.httpd.server_close()
             self.httpd = None
+
+
+def _netwerk_overzicht(dashboard: Dashboard) -> dict:
+    """Welke dienst luistert waar — en of dat gelukt is."""
+    inst = dashboard.opslag.instellingen()
+    diensten = []
+
+    def voeg(naam, adres, poort, loopt, fout="", vast=""):
+        diensten.append({"naam": naam, "adres": adres or "0.0.0.0",
+                         "poort": poort, "loopt": bool(loopt),
+                         "fout": fout or "", "poort_vast": vast})
+
+    server = dashboard.ftpserver
+    voeg("FTP", inst.get("bind"), inst.get("poort"),
+         bool(server and server.loopt()), getattr(server, "fout", ""),
+         inst.get("poort"))
+    voeg("Dashboard", inst.get("beheer_bind"),
+         dashboard.poort or inst.get("beheer_poort"),
+         dashboard.httpd is not None, dashboard.fout, inst.get("beheer_poort"))
+    if dashboard.inlever:
+        voeg("Inleverpagina", inst.get("publieke_bind"),
+             dashboard.inlever.poort or inst.get("publieke_poort"),
+             dashboard.inlever.httpd is not None, dashboard.inlever.fout,
+             inst.get("publieke_poort"))
+    return {"adressen": N.lokale_adressen(), "diensten": diensten}
 
 
 def _maak_afhandelaar(dashboard: Dashboard):
@@ -416,6 +445,8 @@ def _maak_afhandelaar(dashboard: Dashboard):
                 else:
                     self._json({"huidig": dashboard.opslag.ftpmap(),
                                 "standaard": os.path.join(dashboard.opslag.bewaarmap, "ftpmap")})
+            elif pad == "/api/netwerk":
+                self._json(_netwerk_overzicht(dashboard))
             elif pad == "/api/sessies":
                 self._json({"sessies": dashboard.ftpserver.sessieoverzicht()})
             else:
@@ -751,15 +782,25 @@ def _maak_afhandelaar(dashboard: Dashboard):
                 wijzigingen["beheer_wachtwoord_hash"] = O.hash_wachtwoord(nieuw_wachtwoord)
             oude = dashboard.opslag.instellingen()
             dashboard.opslag.bewaar_instellingen(wijzigingen)
-            herstart = any(
-                oude.get(s) != dashboard.opslag.instellingen().get(s)
+            nieuw = dashboard.opslag.instellingen()
+            # De FTP-server en de inleverpagina zijn aparte luisteraars: een
+            # adres van de één herstart de ander niet.
+            herstart_ftp = any(
+                oude.get(s) != nieuw.get(s)
                 for s in ("poort", "bind", "ftps", "tls_min", "passief_van",
-                          "passief_tot", "extern_adres", "publieke_poort",
-                          "publieke_bind", "inleveren_aan", "extra_servers"))
-            if herstart and dashboard.ftpserver.loopt():
+                          "passief_tot", "extern_adres", "extra_servers"))
+            herstart_inlever = any(
+                oude.get(s) != nieuw.get(s)
+                for s in ("publieke_poort", "publieke_bind", "inleveren_aan"))
+            if herstart_ftp and dashboard.ftpserver.loopt():
                 dashboard.ftpserver.herstart()
+            if herstart_inlever and dashboard.inlever:
+                dashboard.inlever.stop()
+                dashboard.inlever.start()
+            herstart = herstart_ftp
             dashboard.opslag.log("map", gebruiker="beheer", ip=self._cli_ent_ip(),
                                  bericht="instellingen opgeslagen")
-            self._json({"ok": True, "server_herstart": herstart})
+            self._json({"ok": True, "server_herstart": herstart,
+                        "inlever_herstart": bool(herstart_inlever)})
 
     return Afhandelaar

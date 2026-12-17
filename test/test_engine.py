@@ -25,7 +25,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from engine import ftpserver, inleveren, opslag  # noqa: E402
+from engine import ftpserver, inleveren, netwerk, opslag  # noqa: E402
 
 
 def vrije_poort():
@@ -930,6 +930,102 @@ class InloggenInleverenTests(unittest.TestCase):
             self.assertEqual(status, 403)
         finally:
             self.opslag.bewaar_instellingen({"mapregels": ""})
+
+
+class NetwerkTests(unittest.TestCase):
+    def test_01_loopback_staat_er_altijd(self):
+        adressen = [r["adres"] for r in netwerk.lokale_adressen()]
+        self.assertIn("127.0.0.1", adressen)
+
+    def test_02_adres_bestaat(self):
+        self.assertTrue(netwerk.adres_bestaat("127.0.0.1"))
+        self.assertTrue(netwerk.adres_bestaat(""))
+        self.assertTrue(netwerk.adres_bestaat("0.0.0.0"))
+        self.assertFalse(netwerk.adres_bestaat("10.99.99.99"))
+
+    def test_03_uitleg_bij_onbekend_adres(self):
+        tekst = netwerk.uitleg_bij_fout("10.99.99.99", 2121, OSError("nope"))
+        self.assertIn("staat niet op deze computer", tekst)
+        self.assertIn("127.0.0.1", tekst)
+
+    def test_04_uitleg_bij_bezet_poort(self):
+        fout = OSError(98, "Address already in use")
+        self.assertIn("al in gebruik", netwerk.uitleg_bij_fout("127.0.0.1", 2121, fout))
+
+
+class EigenAdresTests(unittest.TestCase):
+    """De webpagina op een ander adres dan de FTP-poort."""
+
+    @classmethod
+    def setUpClass(cls):
+        import socket as _s
+        cls.map = tempfile.mkdtemp(prefix="werdens-ftp-adres-")
+        cls.opslag = opslag.Opslag(os.path.join(cls.map, "data"))
+        # Een tweede loopback-adres; bestaat op Linux en macOS standaard.
+        try:
+            probe = _s.socket()
+            probe.bind(("127.0.0.2", 0))
+            probe.close()
+            cls.tweede = "127.0.0.2"
+        except OSError:
+            cls.tweede = "127.0.0.1"
+
+        cls.ftp_poort = vrije_poort()
+        cls.inlever_poort = vrije_poort()
+        cls.opslag.bewaar_instellingen({
+            "poort": cls.ftp_poort, "bind": "127.0.0.1",
+            "passief_van": vrije_poort(),
+            "inleveren_aan": True, "publieke_poort": cls.inlever_poort,
+            "publieke_bind": cls.tweede,
+        })
+        cls.opslag.bewaar_account({"naam": "proef", "type": "volledig"}, "proef123")
+        cls.server = ftpserver.FTPServer(cls.opslag)
+        assert cls.server.start(), cls.server.fout
+        cls.inlever = inleveren.InleverServer(cls.opslag)
+        assert cls.inlever.start(), cls.inlever.fout
+        time.sleep(0.2)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.inlever.stop()
+        cls.server.stop()
+        cls.opslag.sluit()
+        shutil.rmtree(cls.map, ignore_errors=True)
+
+    def test_01_ftp_alleen_op_zijn_eigen_adres(self):
+        import socket as _s
+        with _s.create_connection(("127.0.0.1", self.ftp_poort), timeout=5) as s:
+            self.assertTrue(s.recv(64).startswith(b"220"))
+
+    def test_02_webpagina_op_het_andere_adres(self):
+        import socket as _s
+        with _s.create_connection((self.tweede, self.inlever_poort), timeout=5) as s:
+            s.sendall(b"GET /healthz HTTP/1.0\r\n\r\n")
+            antwoord = s.recv(200)
+        self.assertIn(b"200", antwoord.split(b"\r\n")[0])
+
+    def test_03_webpagina_niet_op_het_ftp_adres(self):
+        if self.tweede == "127.0.0.1":
+            self.skipTest("geen tweede loopback-adres op deze machine")
+        import socket as _s
+        with self.assertRaises(OSError):
+            _s.create_connection(("127.0.0.1", self.inlever_poort), timeout=2).close()
+
+    def test_04_overzicht_toont_beide_diensten(self):
+        from engine.dashboard import _netwerk_overzicht
+        klasse = type("D", (), {})()
+        klasse.opslag = self.opslag
+        klasse.ftpserver = self.server
+        klasse.inlever = self.inlever
+        klasse.poort = None
+        klasse.fout = ""
+        klasse.httpd = "iets"     # dashboard zelf start hier niet
+        overzicht = _netwerk_overzicht(klasse)
+        namen = {d["naam"]: d for d in overzicht["diensten"]}
+        self.assertEqual(namen["FTP"]["adres"], "127.0.0.1")
+        self.assertEqual(namen["Inleverpagina"]["adres"], self.tweede)
+        self.assertTrue(namen["Inleverpagina"]["loopt"])
+        self.assertTrue(overzicht["adressen"])
 
 
 class SessieAttributenTests(unittest.TestCase):

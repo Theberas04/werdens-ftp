@@ -179,6 +179,9 @@ Alles hieronder is zelf geschreven op de standaardbibliotheek. Het FTP-protocol 
   (bijvoorbeeld een inkomende map die alleen-lezen wordt zodra u hem hebt verwerkt)
 - **Extra servers**: een tweede of derde FTP-poort met een eigen hoofdmap en eigen
   welkomsttekst — bijvoorbeeld een aparte poort voor klanten
+- **Een eigen IP-adres per dienst**: FTP, dashboard en inleverpagina elk op een eigen
+  adres, zodat je de webpagina los van de FTP-poort kunt afschermen
+  (zie [docs/eigen-adressen.md](docs/eigen-adressen.md))
 - Overschrijven van bestaande bestanden aan of uit
 - Bestanden die met een punt beginnen wel of niet tonen
 
@@ -268,13 +271,14 @@ deploy/
 scripts/
   shoot.py                 schermafbeeldingen maken van het dashboard
   neem-demo-op.mjs         demo-video opnemen via het DevTools-protocol
-test/test_engine.py        74 tests
+test/test_engine.py        82 tests
 ```
 
 Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is geen vergetelheid: de app draait op een kale `python3`.
 
 ### Verder lezen
 
+- [docs/eigen-adressen.md](docs/eigen-adressen.md) — elke dienst op een eigen IP-adres (en waarom dat handig is)
 - [docs/nas-koppelen.md](docs/nas-koppelen.md) — de opslag op een NAS zetten (Windows, Proxmox-LXC, NFS en SMB)
 - [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md) — uw IP-adres verbergen met een Cloudflare Tunnel
 
@@ -287,6 +291,9 @@ Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is ge
 | 8081 | beheerdashboard | Instellingen → Beheerdashboard |
 | 8082 | publieke inleverpagina | Instellingen → Inleverpagina |
 
+Elke poort heeft ook een eigen **luisteradres**; zie
+[docs/eigen-adressen.md](docs/eigen-adressen.md).
+
 ---
 
 ## Zelf testen
@@ -295,7 +302,7 @@ Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is ge
 python3 -m unittest discover -s test -v
 ```
 
-74 tests, waaronder: uploaden en downloaden over gewoon FTP, over FTPS, actieve modus, hervatten vanaf een byte, MLSD- en LIST-lijsten, rechten per accounttype, paden buiten de map, de blokkadelijst, de toegangslijst, te veel inlogpogingen, en of het dashboard-script wel compileert.
+82 tests, waaronder: uploaden en downloaden over gewoon FTP, over FTPS, actieve modus, hervatten vanaf een byte, MLSD- en LIST-lijsten, rechten per accounttype, paden buiten de map, de blokkadelijst, de toegangslijst, te veel inlogpogingen, en of het dashboard-script wel compileert.
 
 Daarnaast is er een **zelfproef** die het hele pakket van begin tot eind doorloopt — precies wat er in de Windows-CI gebeurt, zodat een groen CI-vinkje betekent dat het gebouwde `.exe` echt werkt:
 

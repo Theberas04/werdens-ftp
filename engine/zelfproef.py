@@ -289,6 +289,19 @@ def doe_zelftest(rapportpad: str, gegeven_map: str | None = None) -> int:
             raise AssertionError("rechten wijzigen mislukte: %r" % uitslag)
         rapport.schrijf("   rechten ok (nu %s)" % uitslag.get("rechten"))
 
+        rapport.markeer("netwerk: eigen adressen per dienst")
+        netwerk_overzicht = haal("/api/netwerk")
+        diensten = {d["naam"]: d for d in (netwerk_overzicht.get("diensten") or [])}
+        for naam in ("FTP", "Dashboard", "Inleverpagina"):
+            if naam not in diensten:
+                raise AssertionError("dienst %s ontbreekt in het netwerkoverzicht" % naam)
+        if not diensten["Inleverpagina"]["loopt"]:
+            raise AssertionError("de inleverpagina luistert volgens het overzicht niet")
+        if not netwerk_overzicht.get("adressen"):
+            raise AssertionError("geen netwerkadressen gevonden")
+        rapport.schrijf("   netwerk ok (%d adressen, %d diensten)" % (
+            len(netwerk_overzicht["adressen"]), len(diensten)))
+
         rapport.markeer("per-map regels en extra servers")
         opslag.bewaar_instellingen({"mapregels": "proef/afgesloten: -",
                                     "extra_servers": ""})

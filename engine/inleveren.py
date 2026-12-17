@@ -23,6 +23,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import netwerk as N
 from . import opslag as O
 
 WEBMAP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -43,6 +44,7 @@ class InleverServer:
         self._log = log or (lambda b: None)
         self.httpd = None
         self.poort = None
+        self.fout = ""
         self._teller: dict[str, list] = {}
         self._vergrendeling = threading.Lock()
         self.sessies: dict[str, list] = {}   # sessietoken -> [accountnaam, laatste gebruik]
@@ -60,7 +62,9 @@ class InleverServer:
         try:
             self.httpd = ThreadingHTTPServer(adres, _maak_afhandelaar(self))
         except OSError as fout:
-            self._log("Inleverpagina kon niet starten op %s:%s — %s" % (adres[0], poort, fout))
+            melding = N.uitleg_bij_fout(adres[0], poort, fout)
+            self._log("Inleverpagina kon niet starten: " + melding)
+            self.fout = melding
             return False
         self.httpd.daemon_threads = True
         self.poort = self.httpd.server_address[1]
@@ -151,8 +155,10 @@ class InleverServer:
         if basis:
             return basis
         adressen = _adressen()
-        return "http://%s:%s" % (adressen[0] if adressen else "127.0.0.1",
-                                 self.poort or inst.get("publieke_poort") or 8082)
+        adres = (inst.get("publieke_bind") or "").strip()
+        if not adres or adres == "0.0.0.0":
+            adres = adressen[0] if adressen else "127.0.0.1"
+        return "http://%s:%s" % (adres, self.poort or inst.get("publieke_poort") or 8082)
 
     def link_van(self, account: dict) -> str:
         return "%s/inleveren/%s" % (self.basis_url(), self.opslag.token_van(account["naam"]))

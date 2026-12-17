@@ -30,6 +30,7 @@ import threading
 import time
 from datetime import datetime
 
+from . import netwerk as N
 from . import opslag as O
 
 __all__ = ["FTPServer", "veilig_pad", "vriendelijke_naam"]
@@ -141,8 +142,7 @@ class FTPServer:
                     luister.listen(64)
                     luister.settimeout(1.0)
                 except OSError as als_fout:
-                    melding = "Kon niet luisteren op %s:%s — %s" % (
-                        config.get("bind"), poort, als_fout)
+                    melding = N.uitleg_bij_fout(config.get("bind"), poort, als_fout)
                     self._log(melding)
                     if naam == "hoofd":
                         self.fout = melding

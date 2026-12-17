@@ -532,14 +532,39 @@ async function laadLogboek(){
 
 /* ---------- instellingen ---------- */
 async function laadInstellingen(){
-  const i = await api("/api/instellingen");
+  const [i, n] = await Promise.all([
+    api("/api/instellingen"),
+    api("/api/netwerk").catch(() => ({adressen:[], diensten:[]}))
+  ]);
   const aan = (k, label, hint) => `<div class="veld"><label class="schakel">
     <input type="checkbox" id="${k}" ${i[k]?"checked":""}> ${label}</label>
     ${hint?`<div class="muted" style="margin-left:26px">${hint}</div>`:""}</div>`;
   const veld = (k, label, soort, hint) => `<div class="veld"><label>${label}</label>
     <input id="${k}" type="${soort||"text"}" value="${esc(i[k])}">
     ${hint?`<div class="muted">${hint}</div>`:""}</div>`;
+  const adressen = n.adressen || [];
+  const adresVeld = (k, label, hint) => `<div class="veld"><label>${label}</label>
+    <input id="${k}" type="text" list="adreslijst" value="${esc(i[k])}" placeholder="0.0.0.0"
+           autocapitalize="none" spellcheck="false">
+    ${hint?`<div class="muted">${hint}</div>`:""}</div>`;
+  const adreslijst = `<datalist id="adreslijst">${
+    adressen.map(a => `<option value="${esc(a.adres)}">${esc(a.naam)}</option>`).join("")
+  }</datalist>`;
+  const dienst = d => `<tr>
+      <td>${esc(d.naam)}</td>
+      <td class="mono">${esc(d.adres)}:${esc(String(d.poort))}</td>
+      <td>${d.loopt ? "luistert" : "<b>staat stil</b>"}</td>
+      <td class="muted">${esc(d.fout || "")}</td></tr>`;
   document.getElementById("inhoud").innerHTML = `
+    ${adreslijst}
+    <div class="blok">
+      <h2>Waar luistert wat</h2>
+      <table><thead><tr><th>Dienst</th><th>Adres</th><th>Status</th><th class="verberg-mobiel"></th></tr></thead>
+        <tbody>${(n.diensten||[]).map(dienst).join("")}</tbody></table>
+      <div class="muted">Wilt u de inleverpagina op een ander adres dan de FTP-poort, kies dan bij elk
+        van de drie een eigen adres. Een dienst op <span class="mono">0.0.0.0</span> staat op álle
+        adressen van deze computer en kan daardoor niet meer los van de andere worden afgeschermd.</div>
+    </div>
     <div class="blok">
       <h2>Netwerk</h2>
       <div class="veldrij">
@@ -547,7 +572,7 @@ async function laadInstellingen(){
         ${veld("poort","FTP-poort","number","Standaard is 21; hier 2121 omdat dat zonder beheerdersrechten werkt.")}
       </div>
       <div class="veldrij">
-        ${veld("bind","Luisteradres","text","0.0.0.0 = alle netwerkkaarten")}
+        ${adresVeld("bind","Luisteradres van de FTP-poort","Kies een adres uit de lijst, of 0.0.0.0 voor alle netwerkkaarten.")}
         ${veld("extern_adres","Extern adres (voor NAT)","text","Laat leeg op een eigen netwerk; vul uw publieke adres in als de server achter een router staat.")}
       </div>
       <div class="veldrij">
@@ -674,7 +699,7 @@ async function laadInstellingen(){
         ${veld("publieke_poort","Poort van de inleverpagina","number","Standaard 8082.")}
         ${veld("publieke_basis","Publieke adres (https)","text","Bijvoorbeeld https://inleveren.uwdomein.nl — dit komt in de links te staan.")}
       </div>
-      ${veld("publieke_bind","Luisteradres van de inleverpagina")}
+      ${adresVeld("publieke_bind","Luisteradres van de inleverpagina","Zet hier gerust een ander adres dan de FTP-poort: dan is de webpagina los af te schermen.")}
       ${aan("vertrouw_proxy","Vertrouw CF-Connecting-IP / X-Forwarded-For",
             "Alleen aanzetten als de inleverpagina achter de Cloudflare Tunnel hangt; anders kan een bezoeker zijn eigen adres verzinnen.")}
       ${aan("https_only","Sessiecookie alleen over https","Aanzetten als u het dashboard via https bezoekt.")}
@@ -686,7 +711,7 @@ async function laadInstellingen(){
       <h2>Beheerdashboard</h2>
       <div class="veldrij">
         ${veld("beheer_poort","Poort van dit dashboard","number")}
-        ${veld("beheer_bind","Luisteradres van dit dashboard")}
+        ${adresVeld("beheer_bind","Luisteradres van dit dashboard","Een wijziging hier werkt pas na het opnieuw starten van de app.")}
       </div>
       <div class="veld"><label>Nieuw beheerderswachtwoord (leeg laten = ongewijzigd)</label>
         <input id="nieuw_wachtwoord" type="password" placeholder="minstens 8 tekens"></div>
@@ -743,8 +768,12 @@ async function laadInstellingen(){
     const ww = document.getElementById("nieuw_wachtwoord").value;
     if (ww) gegevens.nieuw_wachtwoord = ww;
     const r = await api("/api/instellingen", {method:"PUT", json:gegevens});
+    const rest = [];
+    if (r.server_herstart) rest.push("FTP-server");
+    if (r.inlever_herstart) rest.push("inleverpagina");
     melding(document.getElementById("instMelding"),
-      r.server_herstart ? "Opgeslagen — de FTP-server is opnieuw gestart." : "Opgeslagen.", "ok");
+      rest.length ? "Opgeslagen — " + rest.join(" en ") + " opnieuw gestart."
+                  : "Opgeslagen.", "ok");
   };
 }
 

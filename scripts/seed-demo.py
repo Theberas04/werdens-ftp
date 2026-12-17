@@ -48,6 +48,10 @@ def main() -> int:
     opslag.bewaar_instellingen({
         "poort": 2121, "bind": "0.0.0.0", "beheer_poort": 8081,
         "publieke_poort": 8082, "inleveren_aan": True,
+        # Demonstreert een eigen adres voor de webpagina: de inleverpagina staat
+        # op het LAN-adres, de FTP-poort op alle adressen.
+        "publieke_bind": ([r["adres"] for r in __import__("engine.netwerk", fromlist=["x"])
+                           .lokale_adressen() if r["soort"] == "LAN"] or ["127.0.0.1"])[0],
         "beheer_wachtwoord_hash": O.hash_wachtwoord(wachtwoord),
         "ftps": True, "server_naam": "Werdens FTP",
         "reverse_dns": False,
