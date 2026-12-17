@@ -6,6 +6,7 @@ set -euo pipefail
 CTID="${1:-${CTID:-}}"
 POORT="${POORT:-2121}"
 BEHEER_POORT="${BEHEER_POORT:-8081}"
+BEHEER_BIND="${BEHEER_BIND:-0.0.0.0}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 DOEL="/root/werdens-ftp-bron"
@@ -23,5 +24,5 @@ pct exec "$CTID" -- mkdir -p "$DOEL" 2>/dev/null || true
 tar -C "$APP_DIR" -cf - main.py engine assets deploy | pct exec "$CTID" -- tar -C "$DOEL" -xf -
 
 log "Installeren in de container…"
-pct exec "$CTID" -- bash -lc "cd $DOEL && BRON=$DOEL POORT='$POORT' BEHEER_POORT='$BEHEER_POORT' bash deploy/installeer.sh"
+pct exec "$CTID" -- bash -lc "cd $DOEL && BRON=$DOEL POORT='$POORT' BEHEER_POORT='$BEHEER_POORT' BEHEER_BIND='$BEHEER_BIND' bash deploy/installeer.sh"
 log "Klaar."

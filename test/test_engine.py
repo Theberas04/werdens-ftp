@@ -25,7 +25,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from engine import ftpserver, inleveren, netwerk, opslag  # noqa: E402
+from engine import ftpserver, installatie, inleveren, netwerk, opslag  # noqa: E402
 
 
 def vrije_poort():
@@ -1026,6 +1026,108 @@ class EigenAdresTests(unittest.TestCase):
         self.assertEqual(namen["Inleverpagina"]["adres"], self.tweede)
         self.assertTrue(namen["Inleverpagina"]["loopt"])
         self.assertTrue(overzicht["adressen"])
+
+
+class InstallatieAdresTests(unittest.TestCase):
+    """Het dashboardadres wordt bij de installatie gekozen."""
+
+    def setUp(self):
+        self.map = tempfile.mkdtemp(prefix="werdens-ftp-inst-")
+        self.opslag = opslag.Opslag(self.map)
+
+    def tearDown(self):
+        self.opslag.sluit()
+        shutil.rmtree(self.map, ignore_errors=True)
+
+    def test_01_keuzelijst_begint_bij_alle_adressen(self):
+        lijst = installatie.keuzelijst(netwerk.lokale_adressen())
+        self.assertEqual(lijst[0]["adres"], "0.0.0.0")
+        self.assertEqual(lijst[0]["nummer"], 1)
+        self.assertGreaterEqual(len(lijst), 2)
+
+    def test_02_nummer_wordt_een_adres(self):
+        adressen = netwerk.lokale_adressen()
+        self.assertEqual(installatie.kies("1", adressen), "0.0.0.0")
+        self.assertEqual(installatie.kies("2", adressen), adressen[0]["adres"])
+
+    def test_03_eigen_adres_mag_ook(self):
+        self.assertEqual(installatie.kies("127.0.0.1", netwerk.lokale_adressen()), "127.0.0.1")
+
+    def test_04_onzin_is_ongeldig(self):
+        adressen = netwerk.lokale_adressen()
+        for onzin in ("", "99", "abc", "10.99.99.99"):
+            self.assertEqual(installatie.kies(onzin, adressen), "",
+                             "onzin %r werd geaccepteerd" % onzin)
+
+    def test_05_vraag_bewaart_de_keuze(self):
+        antwoorden = iter(["2"])
+        uit = []
+        gekozen = installatie.vraag_beheer_adres(
+            self.opslag, invoer=lambda _v: next(antwoorden), uitvoer=uit.append)
+        self.assertEqual(gekozen, netwerk.lokale_adressen()[0]["adres"])
+        self.assertEqual(self.opslag.instellingen()["beheer_bind"], gekozen)
+        self.assertEqual(self.opslag.instellingen()["adressen_ingesteld"], "1")
+        self.assertTrue(any("beheerdashboard" in r for r in uit))
+
+    def test_06_enter_kiest_alle_adressen(self):
+        gekozen = installatie.vraag_beheer_adres(
+            self.opslag, invoer=lambda _v: "", uitvoer=lambda _r: None)
+        self.assertEqual(gekozen, "0.0.0.0")
+
+
+class DashboardVerhuizenTests(unittest.TestCase):
+    """Het dashboard naar een ander adres verhuizen zonder de app te herstarten."""
+
+    @classmethod
+    def setUpClass(cls):
+        import socket as _s
+        cls.map = tempfile.mkdtemp(prefix="werdens-ftp-verhuis-")
+        cls.opslag = opslag.Opslag(cls.map)
+        try:
+            probe = _s.socket(); probe.bind(("127.0.0.2", 0)); probe.close()
+            cls.tweede = "127.0.0.2"
+        except OSError:
+            cls.tweede = None
+        cls.opslag.bewaar_instellingen({
+            "beheer_poort": 0, "beheer_bind": "127.0.0.1",
+            "beheer_wachtwoord_hash": opslag.hash_wachtwoord("verhuis-wachtwoord"),
+        })
+        cls.dashboard = __import__("engine.dashboard", fromlist=["Dashboard"]).Dashboard(
+            cls.opslag, None)
+        assert cls.dashboard.start(), cls.dashboard.fout
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.dashboard.stop()
+        cls.opslag.sluit()
+        shutil.rmtree(cls.map, ignore_errors=True)
+
+    def test_01_verhuizen_naar_eigen_adres(self):
+        if not self.tweede:
+            self.skipTest("geen tweede loopback-adres")
+        gelukt, fout = self.dashboard.verhuis(self.tweede, 0)
+        self.assertTrue(gelukt, fout)
+        import socket as _s
+        with _s.create_connection((self.tweede, self.dashboard.poort), timeout=5):
+            pass
+        self.assertEqual(self.opslag.instellingen()["beheer_bind"], self.tweede)
+
+    def test_02_terug_naar_loopback(self):
+        if not self.tweede:
+            self.skipTest("geen tweede loopback-adres")
+        self.assertTrue(self.dashboard.verhuis("127.0.0.1", 0)[0])
+
+    def test_03_onbekend_adres_laat_alles_staan(self):
+        oude_poort = self.dashboard.poort
+        gelukt, fout = self.dashboard.verhuis("10.99.99.99", oude_poort)
+        self.assertFalse(gelukt)
+        self.assertIn("staat niet op deze computer", fout)
+        # En het dashboard luistert nog steeds waar het stond.
+        self.assertIsNotNone(self.dashboard.httpd)
+        self.assertEqual(self.opslag.instellingen()["beheer_bind"], "127.0.0.1")
+        import socket as _s
+        with _s.create_connection(("127.0.0.1", self.dashboard.poort), timeout=5):
+            pass
 
 
 class SessieAttributenTests(unittest.TestCase):

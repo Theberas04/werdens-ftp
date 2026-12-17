@@ -80,6 +80,8 @@ STANDAARD_INSTELLINGEN = {
     "anoniem_welkom": "Anonieme toegang. Plaats hier uw bestanden.",
     "beheer_poort": 8081,
     "beheer_bind": "0.0.0.0",
+    # "1" zodra het dashboardadres één keer gekozen is (installatie of dashboard).
+    "adressen_ingesteld": "",
     "beheer_wachtwoord_hash": "",
     # Publieke inleverpagina: een eigen poort die alleen uploaden aanbiedt, zodat
     # die poort (en niet het beheerdashboard) door een Cloudflare Tunnel kan.

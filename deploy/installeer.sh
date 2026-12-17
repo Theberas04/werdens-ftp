@@ -11,6 +11,8 @@ DIENST="${DIENST:-werdens-ftp}"
 GEBRUIKER="${GEBRUIKER:-werdens-ftp}"
 POORT="${POORT:-2121}"
 BEHEER_POORT="${BEHEER_POORT:-8081}"
+# Adres van het beheerdashboard. Leeg = één keer vragen (als er een toetsenbord is).
+BEHEER_BIND="${BEHEER_BIND:-}"
 PASSIEF_VAN="${PASSIEF_VAN:-60000}"
 PASSIEF_TOT="${PASSIEF_TOT:-60010}"
 BRON="${BRON:-$(pwd)}"
@@ -55,6 +57,33 @@ id "$GEBRUIKER" >/dev/null 2>&1 || useradd --system --home "$DATAMAP" --shell /u
 chown -R "$GEBRUIKER:$GEBRUIKER" "$DATAMAP"
 chown -R root:root "$MAP"
 
+# ------------------------------------------------- dashboardadres (één keer)
+# Het dashboard is de deur waardoor je binnenkomt; dat adres zet je hier één keer.
+# De FTP-poort en de inleverpagina ken je daarna zelf toe in het dashboard.
+if [ -z "$BEHEER_BIND" ] && [ -t 0 ]; then
+  BEHEER_BIND="$(PYTHONPATH="$MAP" python3 - "$DATAMAP" <<'PY'
+import sys
+sys.path.insert(0, "/opt/werdens-ftp")
+from engine import installatie
+from engine.opslag import Opslag
+opslag = Opslag(sys.argv[1])
+try:
+    if not opslag.instellingen().get("adressen_ingesteld"):
+        adres = installatie.vraag_beheer_adres(
+            opslag, uitvoer=lambda regel: print(regel, file=sys.stderr))
+    else:
+        adres = opslag.instellingen().get("beheer_bind") or ""
+finally:
+    opslag.sluit()
+print(adres)
+PY
+)"
+  # Alleen het adres overhouden; de vraag zelf ging naar stderr.
+  BEHEER_BIND="$(printf '%s' "$BEHEER_BIND" | tail -n1 | tr -d '[:space:]')"
+fi
+BEHEER_BIND="${BEHEER_BIND:-0.0.0.0}"
+log "Dashboard luistert op ${BEHEER_BIND}:${BEHEER_POORT}"
+
 # ---------------------------------------------------------------- systemd
 # Poort 21 vraagt normaal root; met CAP_NET_BIND_SERVICE mag de dienst als
 # gewone gebruiker op een lage poort luisteren.
@@ -69,7 +98,7 @@ Type=simple
 User=${GEBRUIKER}
 Environment=WERDENS_FTP_MAP=${DATAMAP}
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/bin/python3 ${MAP}/main.py --map ${DATAMAP} --poort ${POORT} --beheer-poort ${BEHEER_POORT} --geen-browser
+ExecStart=/usr/bin/python3 ${MAP}/main.py --map ${DATAMAP} --poort ${POORT} --beheer-poort ${BEHEER_POORT} --beheer-bind ${BEHEER_BIND} --geen-browser --geen-vragen
 Restart=always
 RestartSec=3
 AmbientCapabilities=CAP_NET_BIND_SERVICE
@@ -97,13 +126,14 @@ else
 fi
 
 # De poorten één keer instellen in de app zelf (de app bewaart ze in de datamap).
-PYTHONPATH="$MAP" python3 - "$DATAMAP" "$POORT" "$BEHEER_POORT" "$PASSIEF_VAN" "$PASSIEF_TOT" <<'PY' || warn "Instellingen zetten mislukte; stel ze in via het dashboard."
+PYTHONPATH="$MAP" python3 - "$DATAMAP" "$POORT" "$BEHEER_POORT" "$PASSIEF_VAN" "$PASSIEF_TOT" "$BEHEER_BIND" <<'PY' || warn "Instellingen zetten mislukte; stel ze in via het dashboard."
 import sys
 sys.path.insert(0, "/opt/werdens-ftp")
 from engine.opslag import Opslag
 opslag = Opslag(sys.argv[1])
 opslag.bewaar_instellingen({"poort": int(sys.argv[2]), "beheer_poort": int(sys.argv[3]),
-                            "passief_van": int(sys.argv[4]), "passief_tot": int(sys.argv[5])})
+                            "passief_van": int(sys.argv[4]), "passief_tot": int(sys.argv[5]),
+                            "beheer_bind": sys.argv[6], "adressen_ingesteld": "1"})
 opslag.sluit()
 PY
 

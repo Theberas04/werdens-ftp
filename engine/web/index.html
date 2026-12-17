@@ -561,9 +561,10 @@ async function laadInstellingen(){
       <h2>Waar luistert wat</h2>
       <table><thead><tr><th>Dienst</th><th>Adres</th><th>Status</th><th class="verberg-mobiel"></th></tr></thead>
         <tbody>${(n.diensten||[]).map(dienst).join("")}</tbody></table>
-      <div class="muted">Wilt u de inleverpagina op een ander adres dan de FTP-poort, kies dan bij elk
-        van de drie een eigen adres. Een dienst op <span class="mono">0.0.0.0</span> staat op álle
-        adressen van deze computer en kan daardoor niet meer los van de andere worden afgeschermd.</div>
+      <div class="muted">Het <b>dashboard</b>adres kiest u bij de installatie; hier wijzigen kan ook.
+        De <b>FTP-poort</b> en de <b>inleverpagina</b> zijn aan u: geef ze elk een eigen adres als u ze
+        los van elkaar wilt kunnen afschermen. Een dienst op <span class="mono">0.0.0.0</span> staat op
+        álle adressen van deze computer en is dan niet meer apart dicht te zetten.</div>
     </div>
     <div class="blok">
       <h2>Netwerk</h2>
@@ -711,7 +712,7 @@ async function laadInstellingen(){
       <h2>Beheerdashboard</h2>
       <div class="veldrij">
         ${veld("beheer_poort","Poort van dit dashboard","number")}
-        ${adresVeld("beheer_bind","Luisteradres van dit dashboard","Een wijziging hier werkt pas na het opnieuw starten van de app.")}
+        ${adresVeld("beheer_bind","Luisteradres van dit dashboard","Dit adres kiest u bij de installatie. Wijzigt u het hier, dan verhuist het dashboard meteen naar het nieuwe adres en wordt deze pagina doorgestuurd. Lukt het niet, dan blijft alles zoals het was.")}
       </div>
       <div class="veld"><label>Nieuw beheerderswachtwoord (leeg laten = ongewijzigd)</label>
         <input id="nieuw_wachtwoord" type="password" placeholder="minstens 8 tekens"></div>
@@ -771,6 +772,15 @@ async function laadInstellingen(){
     const rest = [];
     if (r.server_herstart) rest.push("FTP-server");
     if (r.inlever_herstart) rest.push("inleverpagina");
+    if (r.dashboard_verhuisd){
+      const d = r.dashboard_verhuisd;
+      const gastheer = (!d.adres || d.adres === "0.0.0.0") ? location.hostname : d.adres;
+      const doel = location.protocol + "//" + gastheer + ":" + d.poort + "/";
+      melding(document.getElementById("instMelding"),
+        "Het dashboard verhuist naar " + doel + " — u wordt doorgestuurd.", "ok");
+      setTimeout(() => { location.href = doel; }, 1500);
+      return;
+    }
     melding(document.getElementById("instMelding"),
       rest.length ? "Opgeslagen — " + rest.join(" en ") + " opnieuw gestart."
                   : "Opgeslagen.", "ok");

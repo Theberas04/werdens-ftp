@@ -60,20 +60,55 @@ adressen die de app ziet, en of elke dienst echt luistert. Een adres dat niet op
 computer staat wordt bij het opslaan geweigerd met de melding welke adressen er wél
 zijn — je hoeft dus niet te raden waarom iets niet start.
 
-## Stap 2: de adressen in de app zetten
+## Stap 2: het dashboardadres kies je bij de installatie
 
-1. Open het dashboard → **Instellingen**.
-2. Bovenaan staat **Waar luistert wat**: drie regels met adres, poort en status.
-3. Kies bij *Luisteradres van de FTP-poort* het ene adres, bij *Luisteradres van de
-   inleverpagina* het andere. De keuzelijst toont alle adressen van de computer;
+Het dashboard is de deur waardoor je binnenkomt. Dat adres zet je **één keer**, bij de
+installatie:
+
+- **Los starten:** de app vraagt het zelf bij de eerste start.
+
+  ```bash
+  python3 main.py
+  ```
+
+- **Meteen meegeven** (handig in een script):
+
+  ```bash
+  python3 main.py --beheer-bind 192.168.1.20
+  ```
+
+- **Proxmox-LXC:** het installatiescript vraagt het, of je geeft het mee:
+
+  ```bash
+  BEHEER_BIND=192.168.1.20 bash <(curl -fsSL .../deploy/proxmox/install.sh)
+  ```
+
+Draait de app als dienst (systemd) of in de CI, dan is er geen toetsenbord en wordt de
+vraag overgeslagen; het adres komt dan in de `ExecStart` van de dienst te staan, wat het
+installatiescript voor je regelt.
+
+Later wijzigen kan ook, in het dashboard zelf:
+
+1. **Instellingen → Beheerdashboard → Luisteradres van dit dashboard**.
+2. Opslaan. Het dashboard **verhuist meteen** naar het nieuwe adres en de pagina wordt
+   doorgestuurd. Je hoeft de app niet opnieuw te starten.
+3. Lukt het niet — een typefout, een adres dat niet op deze machine staat, een bezette
+   poort — dan komt de oude luisteraar terug en krijg je de melding erbij. Je sluit jezelf
+   dus niet buiten.
+
+## Stap 3: de FTP-poort en de inleverpagina ken je zelf toe
+
+Deze twee zijn van jou en kunnen zonder gevolgen veranderen:
+
+1. **Instellingen → Waar luistert wat** toont de drie diensten met hun adres en status.
+2. Kies bij *Luisteradres van de FTP-poort* het ene adres en bij *Luisteradres van de
+   inleverpagina* het andere. De keuzelijst toont de adressen die de computer echt heeft;
    je mag ook zelf iets intypen.
-4. **Instellingen opslaan.** De FTP-server en de inleverpagina herstarten alleen als
-   hun eigen adres of poort is gewijzigd — een adres van de inleverpagina raakt de
-   FTP-poort niet.
-5. Het adres van het **dashboard** zelf werkt pas na het opnieuw starten van de app;
-   dat staat ook als opmerking bij het veld.
+3. **Instellingen opslaan.** De FTP-server en de inleverpagina herstarten alleen als hun
+   eigen adres of poort is gewijzigd — een adres van de inleverpagina raakt de FTP-poort
+   niet.
 
-## Stap 3: afschermen
+## Stap 4: afschermen
 
 Met een eigen adres kun je gericht blokkeren. Voorbeelden:
 

@@ -179,9 +179,10 @@ Alles hieronder is zelf geschreven op de standaardbibliotheek. Het FTP-protocol 
   (bijvoorbeeld een inkomende map die alleen-lezen wordt zodra u hem hebt verwerkt)
 - **Extra servers**: een tweede of derde FTP-poort met een eigen hoofdmap en eigen
   welkomsttekst — bijvoorbeeld een aparte poort voor klanten
-- **Een eigen IP-adres per dienst**: FTP, dashboard en inleverpagina elk op een eigen
-  adres, zodat je de webpagina los van de FTP-poort kunt afschermen
-  (zie [docs/eigen-adressen.md](docs/eigen-adressen.md))
+- **Een eigen IP-adres per dienst**: het dashboardadres kies je één keer bij de
+  installatie; de FTP-poort en de inleverpagina ken je daarna zelf toe in het dashboard.
+  Zo scherm je de webpagina los van de FTP-poort af (zie
+  [docs/eigen-adressen.md](docs/eigen-adressen.md))
 - Overschrijven van bestaande bestanden aan of uit
 - Bestanden die met een punt beginnen wel of niet tonen
 
@@ -271,7 +272,7 @@ deploy/
 scripts/
   shoot.py                 schermafbeeldingen maken van het dashboard
   neem-demo-op.mjs         demo-video opnemen via het DevTools-protocol
-test/test_engine.py        82 tests
+test/test_engine.py        91 tests
 ```
 
 Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is geen vergetelheid: de app draait op een kale `python3`.
@@ -281,6 +282,21 @@ Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is ge
 - [docs/eigen-adressen.md](docs/eigen-adressen.md) — elke dienst op een eigen IP-adres (en waarom dat handig is)
 - [docs/nas-koppelen.md](docs/nas-koppelen.md) — de opslag op een NAS zetten (Windows, Proxmox-LXC, NFS en SMB)
 - [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md) — uw IP-adres verbergen met een Cloudflare Tunnel
+
+### Installeren
+
+Bij de eerste start vraagt de app op welk adres het **beheerdashboard** moet luisteren
+(op een dienst of in de CI wordt die vraag overgeslagen; dan geldt `0.0.0.0`). De
+FTP-poort en de inleverpagina stel je daarna in het dashboard in.
+
+```bash
+python3 main.py                      # eerste keer: vraag om het dashboardadres
+python3 main.py --beheer-bind 192.168.1.20   # of meteen meegegeven
+```
+
+Het dashboardadres later wijzigen kan in het dashboard zelf: bij het opslaan verhuist
+de pagina meteen naar het nieuwe adres, en lukt dat niet (typefout, adres niet op deze
+machine) dan blijft alles zoals het was.
 
 ### Poorten
 
@@ -302,7 +318,7 @@ Elke poort heeft ook een eigen **luisteradres**; zie
 python3 -m unittest discover -s test -v
 ```
 
-82 tests, waaronder: uploaden en downloaden over gewoon FTP, over FTPS, actieve modus, hervatten vanaf een byte, MLSD- en LIST-lijsten, rechten per accounttype, paden buiten de map, de blokkadelijst, de toegangslijst, te veel inlogpogingen, en of het dashboard-script wel compileert.
+91 tests, waaronder: uploaden en downloaden over gewoon FTP, over FTPS, actieve modus, hervatten vanaf een byte, MLSD- en LIST-lijsten, rechten per accounttype, paden buiten de map, de blokkadelijst, de toegangslijst, te veel inlogpogingen, en of het dashboard-script wel compileert.
 
 Daarnaast is er een **zelfproef** die het hele pakket van begin tot eind doorloopt — precies wat er in de Windows-CI gebeurt, zodat een groen CI-vinkje betekent dat het gebouwde `.exe` echt werkt:
 

@@ -136,6 +136,27 @@ class Dashboard:
             self.httpd.server_close()
             self.httpd = None
 
+    def verhuis(self, bind: str, poort) -> tuple:
+        """Verhuist het dashboard naar een ander adres of een andere poort.
+
+        Lukt het niet — een typefout, een adres dat niet op deze machine staat, een
+        bezette poort — dan komt de oude luisteraar terug. Zo sluit je jezelf niet
+        buiten en hoef je de app niet opnieuw te starten.
+        """
+        inst = self.opslag.instellingen()
+        oud_bind = inst.get("beheer_bind")
+        oud_poort = inst.get("beheer_poort")
+        self.stop()
+        self.opslag.bewaar_instellingen({"beheer_bind": bind, "beheer_poort": poort,
+                                         "adressen_ingesteld": "1"})
+        if self.start():
+            return True, ""
+        fout = self.fout
+        self.stop()
+        self.opslag.bewaar_instellingen({"beheer_bind": oud_bind, "beheer_poort": oud_poort})
+        self.start()
+        return False, fout
+
 
 def _netwerk_overzicht(dashboard: Dashboard) -> dict:
     """Welke dienst luistert waar — en of dat gelukt is."""
@@ -800,7 +821,22 @@ def _maak_afhandelaar(dashboard: Dashboard):
             herstart = herstart_ftp
             dashboard.opslag.log("map", gebruiker="beheer", ip=self._cli_ent_ip(),
                                  bericht="instellingen opgeslagen")
+
+            # Het dashboard zelf verhuizen gaat als laatste: dat kost de verbinding
+            # van deze pagina, dus alles hierboven moet al klaar zijn.
+            verhuisd = None
+            if (oude.get("beheer_bind") != nieuw.get("beheer_bind")
+                    or oude.get("beheer_poort") != nieuw.get("beheer_poort")):
+                gelukt, fout = dashboard.verhuis(nieuw.get("beheer_bind"),
+                                                 nieuw.get("beheer_poort"))
+                if not gelukt:
+                    self._fout(400, "Het dashboard kon daar niet luisteren: " + fout)
+                    return
+                verhuisd = {"adres": nieuw.get("beheer_bind") or "0.0.0.0",
+                            "poort": dashboard.poort}
+
             self._json({"ok": True, "server_herstart": herstart,
-                        "inlever_herstart": bool(herstart_inlever)})
+                        "inlever_herstart": bool(herstart_inlever),
+                        "dashboard_verhuisd": verhuisd})
 
     return Afhandelaar

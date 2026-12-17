@@ -21,6 +21,7 @@ HIER = os.path.dirname(os.path.abspath(__file__))
 if HIER not in sys.path:
     sys.path.insert(0, HIER)
 
+from engine import installatie  # noqa: E402
 from engine import versie  # noqa: E402
 from engine.dashboard import Dashboard  # noqa: E402
 from engine.ftpserver import FTPServer  # noqa: E402
@@ -49,7 +50,7 @@ def standaard_map() -> str:
     return os.path.join(os.path.expanduser("~"), ".werdens-ftp")
 
 
-def maak_opslag(pad: str, ftp_poort=None, beheer_poort=None) -> Opslag:
+def maak_opslag(pad: str, ftp_poort=None, beheer_poort=None, adressen=None) -> Opslag:
     opslag = Opslag(pad)
     if not os.path.exists(opslag.instellingen_pad):
         opslag.bewaar_instellingen({})
@@ -58,13 +59,19 @@ def maak_opslag(pad: str, ftp_poort=None, beheer_poort=None) -> Opslag:
         wijzigingen["poort"] = int(ftp_poort)
     if beheer_poort is not None:
         wijzigingen["beheer_poort"] = int(beheer_poort)
+    for sleutel, waarde in (adressen or {}).items():
+        if waarde:
+            wijzigingen[sleutel] = waarde
+    if adressen and adressen.get("beheer_bind"):
+        wijzigingen["adressen_ingesteld"] = "1"
     if wijzigingen:
         opslag.bewaar_instellingen(wijzigingen)
     return opslag
 
 
-def start(pad: str, ftp_poort=None, beheer_poort=None, open_browser=True, log=print):
-    opslag = maak_opslag(pad, ftp_poort, beheer_poort)
+def start(pad: str, ftp_poort=None, beheer_poort=None, open_browser=True, log=print,
+          adressen=None):
+    opslag = maak_opslag(pad, ftp_poort, beheer_poort, adressen)
     server = FTPServer(opslag, log=lambda b: log("[ftp] " + b))
     inlever = InleverServer(opslag, server, log=lambda b: log("[inleveren] " + b))
     dashboard = Dashboard(opslag, server, inlever, log=lambda b: log("[dashboard] " + b))
@@ -107,6 +114,13 @@ def main(argv=None) -> int:
     ontleder.add_argument("--map", help="map voor instellingen, accounts, logboek en bestanden")
     ontleder.add_argument("--poort", type=int, help="FTP-poort (standaard 2121)")
     ontleder.add_argument("--beheer-poort", type=int, help="poort van het beheerdashboard")
+    ontleder.add_argument("--beheer-bind", metavar="ADRES",
+                          help="adres van het beheerdashboard (normaal één keer bij de installatie)")
+    ontleder.add_argument("--bind", metavar="ADRES", help="adres van de FTP-poort")
+    ontleder.add_argument("--publieke-bind", metavar="ADRES",
+                          help="adres van de inleverpagina")
+    ontleder.add_argument("--geen-vragen", action="store_true",
+                          help="sla de vraag om het dashboardadres over")
     ontleder.add_argument("--geen-browser", action="store_true", help="open geen browser")
     ontleder.add_argument("--selftest", metavar="RAPPORT",
                           help="doe een volledige proef en schrijf het rapport naar dit bestand")
@@ -121,10 +135,25 @@ def main(argv=None) -> int:
         from engine.zelfproef import doe_zelftest
         return doe_zelftest(argumenten.selftest, argumenten.map)
 
+    adressen = {"beheer_bind": argumenten.beheer_bind,
+                "bind": argumenten.bind,
+                "publieke_bind": argumenten.publieke_bind}
+
+    # Eerste keer: het dashboardadres één keer vragen. Een dienst of de CI heeft
+    # geen toetsenbord, dus daar slaan we het over.
+    eerste = not argumenten.beheer_bind and not argumenten.geen_vragen
+    if eerste and sys.stdin.isatty():
+        bestaand = Opslag(argumenten.map or standaard_map())
+        try:
+            if not bestaand.instellingen().get("adressen_ingesteld"):
+                installatie.vraag_beheer_adres(bestaand)
+        finally:
+            bestaand.sluit()
+
     opslag, server, dashboard, ok = start(
         argumenten.map or standaard_map(),
         argumenten.poort, argumenten.beheer_poort,
-        open_browser=not argumenten.geen_browser)
+        open_browser=not argumenten.geen_browser, adressen=adressen)
     if not ok:
         return 1
     print("\nDruk op Ctrl+C om te stoppen.")

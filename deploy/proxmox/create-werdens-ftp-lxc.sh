@@ -160,8 +160,10 @@ for _ in $(seq 1 60); do
 done
 [ "$KLAAR" = 1 ] || die "Container werd niet bereikbaar via pct exec."
 
-POORT="${POORT:-2121}" BEHEER_POORT="${BEHEER_POORT:-8081}" \
-  "$SCRIPT_DIR/provision-werdens-ftp.sh" "$CTID" \
+export POORT="${POORT:-2121}"
+export BEHEER_POORT="${BEHEER_POORT:-8081}"
+export BEHEER_BIND="${BEHEER_BIND:-0.0.0.0}"
+"$SCRIPT_DIR/provision-werdens-ftp.sh" "$CTID" \
   || die "Inrichten mislukte. Herstel met: $SCRIPT_DIR/provision-werdens-ftp.sh $CTID"
 
 IP="$(pct exec "$CTID" -- ip -4 -o addr show dev eth0 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1 || true)"
