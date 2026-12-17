@@ -92,6 +92,8 @@
   pre.uitnodiging{background:#f7fafd;border:1px solid var(--lijn);border-radius:10px;padding:14px;
         font-size:13px;white-space:pre-wrap;word-break:break-word;margin:0}
   .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px}
+  .kopje{font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;
+         color:var(--zacht);margin-bottom:7px}
   @media(max-width:720px){
     .kop{padding:12px 14px;flex-wrap:wrap;gap:10px}
     .kop .tag{display:none}
@@ -313,15 +315,23 @@ async function laadAccounts(){
     k.onclick = async () => {
       const account = d.accounts.find(a => a.naam === k.dataset.inleverlink);
       dialoog("Inleverlink voor " + k.dataset.inleverlink,
-        `<p class="muted" style="margin-top:0">Stuur deze link naar de verzender. Die opent hem in de
-          browser en sleept de bestanden erin — geen FileZilla nodig, en uw IP-adres blijft verborgen
-          als de link via de Cloudflare Tunnel loopt.</p>
+        `<p class="muted" style="margin-top:0">Er zijn twee routes. De <b>persoonlijke link</b> werkt
+          meteen: één klik en de bestanden komen in deze map. Wie liever inlogt, gebruikt het
+          <b>algemene adres</b> met de naam en het wachtwoord van dit account.</p>
+
+         <div class="kopje">Persoonlijke link</div>
          <pre class="uitnodiging" id="linkVak">${esc(account.inleverlink || "Inleverpagina staat uit")}</pre>
-         <div class="muted" style="margin-top:10px">Deze link is persoonlijk: hij hoort bij dit account.</div>`,
-        [["Kopiëren", async () => {
-            const tekst = document.getElementById("linkVak").textContent;
-            await navigator.clipboard.writeText(tekst);
+
+         <div class="kopje" style="margin-top:16px">Algemene inlogpagina</div>
+         <pre class="uitnodiging" id="loginVak">${esc(account.inleverlogin || "Inleverpagina staat uit")}</pre>
+         <div class="muted" style="margin-top:8px">Naam: <b>${esc(account.naam)}</b> — het wachtwoord
+           heeft u bij het aanmaken ingesteld; dat wordt nooit getoond.</div>`,
+        [["Kopieer link", async () => {
+            await navigator.clipboard.writeText(document.getElementById("linkVak").textContent);
           }, "knop"],
+         ["Kopieer inlogadres", async () => {
+            await navigator.clipboard.writeText(document.getElementById("loginVak").textContent);
+          }, "knop zacht"],
          ["Nieuwe link maken", async () => {
             if (!confirm("De oude link werkt daarna niet meer. Doorgaan?")) return;
             await api("/api/accounts/" + encodeURIComponent(k.dataset.inleverlink) + "/token", {json:{}});
@@ -656,6 +666,9 @@ async function laadInstellingen(){
       <p class="muted" style="margin-top:0">De inleverpagina is een eigen poort waarop iemand in de
         browser bestanden kan neerzetten. Hang díe poort aan de tunnel: dan blijft uw IP-adres
         verborgen en hoeft de verzender niets te installeren.</p>
+      <p class="muted">Er zijn twee manieren binnenkomen. Met de <b>persoonlijke link</b> van een
+        account, of door <b>in te loggen</b> met dezelfde naam en hetzelfde wachtwoord als bij FTP —
+        de rechten, de toegangslijsten en de regels per map gelden dan precies hetzelfde.</p>
       ${aan("inleveren_aan","Inleverpagina aanbieden")}
       <div class="veldrij">
         ${veld("publieke_poort","Poort van de inleverpagina","number","Standaard 8082.")}

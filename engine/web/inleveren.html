@@ -43,6 +43,23 @@
   .rij .bij{font-size:12.5px;color:var(--zacht)}
   .voortgang{height:4px;background:#e8eef7;border-radius:3px;margin-top:6px;overflow:hidden}
   .voortgang i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s}
+  .veld{margin-bottom:14px}
+  .veld label{display:block;font-size:13px;font-weight:600;color:var(--zacht);
+              text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
+  .veld input{width:100%;padding:12px 14px;font:inherit;color:var(--tekst);
+              border:1px solid var(--lijn);border-radius:11px;background:#fbfdff}
+  .veld input:focus{outline:none;border-color:var(--accent);background:#fff;
+                    box-shadow:0 0 0 3px rgba(46,163,242,.14)}
+  .knop{width:100%;padding:13px;font:inherit;font-weight:650;color:#fff;cursor:pointer;
+        border:0;border-radius:11px;background:var(--diep);transition:background .15s}
+  .knop:hover{background:#155fa0}
+  .knop:disabled{opacity:.6;cursor:default}
+  .balk{display:flex;align-items:center;justify-content:space-between;gap:10px;
+        margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid var(--lijn)}
+  .balk .wie{font-size:14px;color:var(--zacht)}
+  .balk .wie b{color:var(--tekst);font-weight:650}
+  .balk a{font-size:13.5px;color:var(--diep);text-decoration:none;font-weight:600}
+  .balk a:hover{text-decoration:underline}
   .melding{margin-top:16px;padding:12px 15px;border-radius:11px;font-size:14px;display:none}
   .melding.ok{background:#e6f7ef;color:#14663d;display:block}
   .melding.fout{background:#fdecec;color:#a02626;display:block}
@@ -57,7 +74,33 @@
     <div><div class="naam">Werdens Media</div><div class="tag">Bestanden inleveren</div></div>
   </div>
 
-  <div class="kaart">
+  <div class="kaart" id="inlogkaart" hidden>
+    <h1>Inloggen</h1>
+    <p class="intro">Vul de naam en het wachtwoord in die u van Werdens Media heeft
+      gekregen. Daarna kunt u uw bestanden neerzetten.</p>
+
+    <form id="inlogform" autocomplete="on">
+      <div class="veld">
+        <label for="gebruiker">Naam</label>
+        <input id="gebruiker" name="gebruiker" autocomplete="username"
+               autocapitalize="none" spellcheck="false" required>
+      </div>
+      <div class="veld">
+        <label for="wachtwoord">Wachtwoord</label>
+        <input id="wachtwoord" name="wachtwoord" type="password"
+               autocomplete="current-password" required>
+      </div>
+      <button class="knop" type="submit" id="inlogknop">Inloggen</button>
+    </form>
+
+    <div class="melding" id="inlogmelding"></div>
+  </div>
+
+  <div class="kaart" id="uploadkaart">
+    <div class="balk" id="balk" hidden>
+      <div class="wie">Ingelogd als <b id="accountnaam"></b></div>
+      <a href="#" id="uitloggen">Uitloggen</a>
+    </div>
     <h1>Uw bestanden naar Werdens Media</h1>
     <p class="intro" id="intro">Sleep uw bestanden hierheen of kies ze van uw computer. U hoeft niets te installeren.</p>
 
@@ -76,7 +119,13 @@
 
 <script>
 "use strict";
-const token = decodeURIComponent(location.pathname.replace(/\/+$/, "").split("/").pop());
+const token = (() => {
+  const m = location.pathname.match(/\/(?:inleveren|i)\/([^\/]+)\/?$/);
+  return m ? decodeURIComponent(m[1]) : "";
+})();
+const uploadPad = token ? "/api/inleveren/" + encodeURIComponent(token) : "/api/upload";
+const inlogkaart = document.getElementById("inlogkaart");
+const uploadkaart = document.getElementById("uploadkaart");
 const sleep = document.getElementById("sleep");
 const kiezer = document.getElementById("kiezer");
 const lijst = document.getElementById("lijst");
@@ -94,13 +143,75 @@ function melding(tekst, soort){
   meldingVak.textContent = tekst;
 }
 
-fetch("/api/inleveren/" + encodeURIComponent(token)).then(r => r.json()).then(d => {
-  if (d.fout) { melding(d.fout, "fout"); sleep.style.display = "none"; return; }
+function toonUploaden(d, naam){
   maxMb = d.max_mb || 0; blokkeer = d.blokkeer || [];
+  inlogkaart.hidden = true;
+  uploadkaart.hidden = false;
   document.getElementById("intro").textContent =
     "Sleep uw bestanden hierheen of kies ze van uw computer. U hoeft niets te installeren." +
     (maxMb ? " Maximaal " + maxMb + " MB per bestand." : "");
-}).catch(() => {});
+  if (naam){
+    document.getElementById("accountnaam").textContent = naam;
+    document.getElementById("balk").hidden = false;
+  }
+}
+
+function toonInloggen(){
+  uploadkaart.hidden = true;
+  inlogkaart.hidden = false;
+  document.getElementById("gebruiker").focus();
+}
+
+if (token){
+  fetch("/api/inleveren/" + encodeURIComponent(token)).then(r => r.json()).then(d => {
+    if (d.fout) { melding(d.fout, "fout"); sleep.style.display = "none"; return; }
+    toonUploaden(d, "");
+  }).catch(() => {});
+} else {
+  fetch("/api/status").then(r => r.json()).then(d => {
+    if (d.ingelogd) toonUploaden(d, d.account || "");
+    else toonInloggen();
+  }).catch(() => toonInloggen());
+}
+
+// --- inloggen ---
+document.getElementById("inlogform").addEventListener("submit", async (gebeurtenis) => {
+  gebeurtenis.preventDefault();
+  const knop = document.getElementById("inlogknop");
+  const vak = document.getElementById("inlogmelding");
+  knop.disabled = true; knop.textContent = "Bezig…";
+  vak.className = "melding"; vak.textContent = "";
+  try {
+    const antwoord = await fetch("/api/inloggen", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        gebruiker: document.getElementById("gebruiker").value,
+        wachtwoord: document.getElementById("wachtwoord").value
+      })
+    });
+    const gegevens = await antwoord.json().catch(() => ({}));
+    if (!antwoord.ok) throw new Error(gegevens.fout || "Inloggen mislukte.");
+    document.getElementById("wachtwoord").value = "";
+    toonUploaden({max_mb: gegevens.max_mb, blokkeer: gegevens.blokkeer},
+                 gegevens.account || "");
+    fetch("/api/status").then(r => r.json()).then(d => {
+      if (d.ingelogd) toonUploaden(d, d.account || "");
+    }).catch(() => {});
+  } catch (fout){
+    vak.className = "melding fout";
+    vak.textContent = fout.message;
+    document.getElementById("wachtwoord").select();
+  } finally {
+    knop.disabled = false; knop.textContent = "Inloggen";
+  }
+});
+
+document.getElementById("uitloggen").addEventListener("click", async (gebeurtenis) => {
+  gebeurtenis.preventDefault();
+  await fetch("/api/uitloggen", {method: "POST"}).catch(() => {});
+  location.reload();
+});
 
 function geblokkeerd(naam){
   const laag = naam.toLowerCase();
@@ -133,7 +244,7 @@ async function stuur(bestanden){
     const rij = toonRij(bestand, "", fmt(bestand.size));
     try {
       const antwoord = await fetch(
-        "/api/inleveren/" + encodeURIComponent(token) + "?naam=" + encodeURIComponent(bestand.name),
+        uploadPad + "?naam=" + encodeURIComponent(bestand.name),
         { method: "POST", body: bestand });
       const gegevens = await antwoord.json().catch(() => ({}));
       if (!antwoord.ok) throw new Error(gegevens.fout || "Mislukt (" + antwoord.status + ")");

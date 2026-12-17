@@ -141,6 +141,13 @@ def _maak_afhandelaar(dashboard: Dashboard):
 
         # --- hulpjes ----------------------------------------------------------
 
+        def handle_one_request(self):
+            """Een bezoeker die de verbinding halverwege sluit is geen fout."""
+            try:
+                super().handle_one_request()
+            except (BrokenPipeError, ConnectionResetError):
+                self.close_connection = True
+
         def log_message(self, formaat, *argumenten):
             return  # het dashboard houdt zijn eigen logboek bij
 
@@ -495,6 +502,8 @@ def _maak_afhandelaar(dashboard: Dashboard):
                 account["grootte"] = O.leesbaar(bytes_)
                 account["inleverlink"] = (dashboard.inlever.link_van(account)
                                           if dashboard.inlever else "")
+                account["inleverlogin"] = (dashboard.inlever.login_link()
+                                           if dashboard.inlever else "")
                 uit.append(account)
             return uit
 

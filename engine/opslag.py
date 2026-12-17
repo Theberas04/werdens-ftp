@@ -393,6 +393,26 @@ class Opslag:
                     self._bewaar_accounts(accounts)
                     return
 
+    def controleer_login(self, naam: str, wachtwoord: str) -> tuple:
+        """De enige plek waar een gebruikersnaam en wachtwoord worden gecontroleerd.
+
+        FTP en de inleverpagina gebruiken allebei deze functie, zodat iemand met
+        dezelfde naam en hetzelfde wachtwoord overal binnenkomt — en nergens
+        anders. Geeft (account, reden); reden is "" als het klopt.
+        """
+        account = self.zoek_account(naam or "")
+        opgeslagen = (account or {}).get("hash") or ""
+        if not opgeslagen:
+            # Onbekende naam: hetzelfde rekenwerk doen, zodat de reactietijd
+            # niet verraadt of een account bestaat.
+            controleer_wachtwoord(wachtwoord or "", hash_wachtwoord(secrets.token_hex(8)))
+            return None, "naam"
+        if not controleer_wachtwoord(wachtwoord or "", opgeslagen):
+            return None, "wachtwoord"
+        if not account.get("aan", True):
+            return None, "uit"
+        return account, ""
+
     def rechten_van(self, account: dict) -> str:
         return account.get("rechten") or RECHTEN.get(account.get("type", "uploaden"), "elw")
 

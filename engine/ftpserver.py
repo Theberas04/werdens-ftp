@@ -564,8 +564,8 @@ class Sessie(threading.Thread):
             self._login_anoniem()
             return
 
-        account = self.opslag.zoek_account(self.gebruiker)
-        if not account or not account.get("aan", True) or not O.controleer_wachtwoord(wachtwoord, account.get("hash", "")):
+        account, _reden = self.opslag.controleer_login(self.gebruiker, wachtwoord)
+        if not account:
             self._pogingen += 1
             self._meld("login_fout", bericht="poging %d" % self._pogingen)
             maximum = int(inst.get("max_inlogpogingen") or 4)

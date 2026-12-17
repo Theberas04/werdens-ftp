@@ -25,7 +25,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from engine import ftpserver, opslag  # noqa: E402
+from engine import ftpserver, inleveren, opslag  # noqa: E402
 
 
 def vrije_poort():
@@ -801,6 +801,135 @@ class HostnaamTests(unittest.TestCase):
             o.sluit()
         finally:
             shutil.rmtree(m, ignore_errors=True)
+
+
+class InloggenInleverenTests(unittest.TestCase):
+    """Inloggen op de inleverpagina met dezelfde naam en rechten als via FTP."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.map = tempfile.mkdtemp(prefix="werdens-ftp-inlog-")
+        cls.opslag = opslag.Opslag(os.path.join(cls.map, "data"))
+        cls.opslag.bewaar_instellingen({
+            "inleveren_aan": True, "publieke_poort": 0, "publieke_bind": "127.0.0.1",
+            "max_inlogpogingen": 3,
+        })
+        cls.opslag.bewaar_account({"naam": "webklant", "type": "volledig"}, "klant123")
+        cls.opslag.bewaar_account({"naam": "lezer", "type": "lezen"}, "lezer123")
+        cls.opslag.bewaar_account({"naam": "uitgezet", "type": "volledig", "aan": False},
+                                  "dicht123")
+        cls.inlever = inleveren.InleverServer(cls.opslag)
+        assert cls.inlever.start(), "inleverpagina startte niet"
+        cls.poort = cls.inlever.poort
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.inlever.stop()
+        cls.opslag.sluit()
+        shutil.rmtree(cls.map, ignore_errors=True)
+
+    def verzoek(self, methode, pad, inhoud=None, koek=""):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.poort, timeout=8)
+        koppen = {"Content-Type": "application/json"}
+        if koek:
+            koppen["Cookie"] = koek
+        c.request(methode, pad, body=None if inhoud is None else json.dumps(inhoud),
+                  headers=koppen)
+        antwoord = c.getresponse()
+        tekst = antwoord.read()
+        volledig_koekje = antwoord.getheader("Set-Cookie") or ""
+        koekje = volledig_koekje.split(";")[0]
+        c.close()
+        try:
+            gegevens = json.loads(tekst.decode("utf-8"))
+        except ValueError:
+            gegevens = {}
+        self.laatste_koek = volledig_koekje
+        return antwoord.status, gegevens, koekje
+
+    def inloggen(self, naam, wachtwoord):
+        return self.verzoek("POST", "/api/inloggen",
+                            {"gebruiker": naam, "wachtwoord": wachtwoord})
+
+    def test_01_zelfde_wachtwoord_als_ftp(self):
+        account, reden = self.opslag.controleer_login("webklant", "klant123")
+        self.assertEqual(reden, "")
+        self.assertEqual(account["naam"], "webklant")
+
+    def test_02_inloggen_met_ftp_gegevens(self):
+        status, gegevens, koek = self.inloggen("webklant", "klant123")
+        self.assertEqual(status, 200, gegevens)
+        self.assertTrue(koek.startswith("werdens_inlever="))
+        self.assertIn("HttpOnly", self.laatste_koek)
+        self.assertIn("SameSite=Lax", self.laatste_koek)
+
+        status, gegevens, _ = self.verzoek("GET", "/api/status", koek=koek)
+        self.assertEqual(status, 200)
+        self.assertTrue(gegevens["ingelogd"])
+        self.assertEqual(gegevens["account"], "webklant")
+
+    def test_03_upload_komt_in_de_eigen_map(self):
+        _, _, koek = self.inloggen("webklant", "klant123")
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.poort, timeout=8)
+        c.request("POST", "/api/upload?naam=inlog-test.txt", body=b"inhoud",
+                  headers={"Cookie": koek, "Content-Type": "application/octet-stream"})
+        antwoord = c.getresponse()
+        gegevens = json.loads(antwoord.read().decode("utf-8"))
+        c.close()
+        self.assertEqual(antwoord.status, 200, gegevens)
+        account = self.opslag.zoek_account("webklant")
+        doel = os.path.join(self.opslag.home_van(account), "inlog-test.txt")
+        self.assertTrue(os.path.isfile(doel))
+        with open(doel, "rb") as fh:
+            self.assertEqual(fh.read(), b"inhoud")
+
+    def test_04_upload_zonder_sessie_geweigerd(self):
+        import http.client
+        c = http.client.HTTPConnection("127.0.0.1", self.poort, timeout=8)
+        c.request("POST", "/api/upload?naam=x.txt", body=b"x")
+        antwoord = c.getresponse()
+        antwoord.read()
+        c.close()
+        self.assertEqual(antwoord.status, 401)
+
+    def test_05_verkeerd_wachtwoord(self):
+        status, gegevens, koek = self.inloggen("webklant", "fout")
+        self.assertEqual(status, 401)
+        self.assertEqual(koek, "")
+
+    def test_06_account_zonder_schrijfrecht(self):
+        self.inlever._pogingen.clear()
+        status, gegevens, _ = self.inloggen("lezer", "lezer123")
+        self.assertEqual(status, 403)
+
+    def test_07_uitgezet_account(self):
+        self.inlever._pogingen.clear()
+        status, _, _ = self.inloggen("uitgezet", "dicht123")
+        self.assertEqual(status, 401)
+
+    def test_08_uitloggen(self):
+        _, _, koek = self.inloggen("webklant", "klant123")
+        self.inlever._pogingen.clear()
+        self.verzoek("POST", "/api/uitloggen", {}, koek=koek)
+        _, gegevens, _ = self.verzoek("GET", "/api/status", koek=koek)
+        self.assertFalse(gegevens["ingelogd"])
+
+    def test_09_te_veel_pogingen(self):
+        self.inlever._pogingen.clear()
+        statussen = [self.inloggen("webklant", "fout")[0] for _ in range(3)]
+        self.assertIn(401, statussen)
+        self.assertEqual(self.inloggen("webklant", "klant123")[0], 429)
+
+    def test_10_mapregel_sluit_de_hoofdmap(self):
+        self.inlever._pogingen.clear()
+        self.opslag.bewaar_instellingen({"mapregels": "webklant: l"})
+        try:
+            status, _, _ = self.inloggen("webklant", "klant123")
+            self.assertEqual(status, 403)
+        finally:
+            self.opslag.bewaar_instellingen({"mapregels": ""})
 
 
 class SessieAttributenTests(unittest.TestCase):

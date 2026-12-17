@@ -20,6 +20,8 @@ FTP. Die pagina heeft een eigen poort (standaard 8082) en biedt alleen uploaden
 aan. Hang díe poort aan de tunnel:
 
 - de bezoeker heeft geen FileZilla en geen `cloudflared` nodig;
+- de bezoeker komt binnen met een persoonlijke link, of logt in met dezelfde naam en
+  hetzelfde wachtwoord als bij FTP (rechten en mapregels gelden dan identiek);
 - uw IP-adres staat nergens in de link en is niet te benaderen;
 - de FTP-poort blijft dicht van buiten, en is alleen in uw eigen netwerk te
   gebruiken.
@@ -116,5 +118,12 @@ wachtwoord.
 - Zet **Vertrouw CF-Connecting-IP** alleen aan als de inleverpagina écht achter de
   tunnel hangt. Staat de poort ook open in uw eigen netwerk, dan kan iemand daar
   zijn eigen adres in die header zetten.
-- De limiet is 120 uploads per uur per link; daarboven antwoordt de pagina met een
+- De limiet is 120 uploads per uur per account; daarboven antwoordt de pagina met een
   nette foutmelding.
+
+Op de inlogpagina gaat een wachtwoord over de lijn. Zet daarom in Cloudflare
+**Always Use HTTPS** aan (SSL/TLS → Edge Certificates). De app merkt zelf of een
+verzoek via HTTPS binnenkomt en zet dan het `Secure`-vlag op het inlogkoekje; over
+gewone HTTP blijft dat vlag weg, zodat het lokaal testen blijft werken.
+
+Zonder HTTPS is de inlogpagina niet veiliger dan een briefje met een wachtwoord.

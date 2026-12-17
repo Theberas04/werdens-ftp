@@ -152,9 +152,16 @@ def main() -> int:
         print("bestanden-map.png")
 
         # --- de publieke inleverpagina ---------------------------------------
-        link = b.js("(async () => { const r = await api('/api/accounts');"
-                    " const a = r.accounts.find(x => x.inleverlink);"
-                    " return a ? a.inleverlink : null; })()")
+        gegevens = b.js("(async () => { const r = await api('/api/accounts');"
+                        " const a = r.accounts.find(x => x.inleverlink);"
+                        " return a ? {link: a.inleverlink, login: a.inleverlogin} : null; })()")
+        if gegevens and gegevens.get("login"):
+            b.call("Page.navigate", url=gegevens["login"].replace("https://", "http://")
+                   if "://" in gegevens["login"] else gegevens["login"])
+            b.wacht(1.6)
+            b.schermafbeelding(os.path.join(argumenten.uit, "inleveren-inloggen.png"))
+            print("inleveren-inloggen.png")
+        link = (gegevens or {}).get("link")
         if link:
             lokaal = link.replace("https://", "http://") if "://" in link else link
             b.call("Page.navigate", url=lokaal)

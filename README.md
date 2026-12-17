@@ -32,7 +32,14 @@ Het dashboard heeft vijf schermen: **Overzicht**, **Accounts**, **Bestanden**, *
 | ![Instellingen](docs/img/instellingen.png) | ![Inloggen](docs/img/inloggen.png) |
 
 De inleverpagina die u naar een leverancier stuurt — geen FileZilla nodig, en via een
-Cloudflare Tunnel blijft uw IP-adres verborgen:
+Cloudflare Tunnel blijft uw IP-adres verborgen. Wie inlogt, gebruikt dezelfde naam en hetzelfde
+wachtwoord als bij FTP:
+
+| Inloggen | Na het inloggen |
+|---|---|
+| ![Inloggen](docs/img/inleveren-inloggen.png) | ![Ingelogd](docs/img/inleveren-ingelogd.png) |
+
+Met een persoonlijke link hoeft er niet ingelogd te worden:
 
 ![Inleverpagina](docs/img/inleverpagina.png)
 
@@ -178,9 +185,13 @@ Alles hieronder is zelf geschreven op de standaardbibliotheek. Het FTP-protocol 
 ### Inleveren zonder FTP
 - **Publieke inleverpagina**: een eigen poort waarop iemand in de browser bestanden sleept,
   met een persoonlijke link per account — geen FileZilla en geen installatie nodig
+- **Inloggen met de FTP-gegevens**: dezelfde naam en hetzelfde wachtwoord als via FTP, en
+  dezelfde rechten, toegangslijsten en regels per map — één accountsysteem, geen tweede
+  aparte lijst met wachtwoorden
 - Bedoeld om door een **Cloudflare Tunnel** naar buiten te hangen, zodat uw IP-adres
   verborgen blijft (zie [docs/cloudflare-tunnel.md](docs/cloudflare-tunnel.md))
-- Per link maximaal 120 uploads per uur, en dezelfde blokkade- en ruimtelimieten als via FTP
+- Per account maximaal 120 uploads per uur, dezelfde blokkade- en ruimtelimieten als via FTP,
+  en na `max_inlogpogingen` mislukte pogingen per IP een kwartier wachten
 
 ### Beheer
 - Nederlandstalig webdashboard op de standaardbibliotheek, met inlog met beheerderswachtwoord
@@ -257,7 +268,7 @@ deploy/
 scripts/
   shoot.py                 schermafbeeldingen maken van het dashboard
   neem-demo-op.mjs         demo-video opnemen via het DevTools-protocol
-test/test_engine.py        64 tests
+test/test_engine.py        74 tests
 ```
 
 Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is geen vergetelheid: de app draait op een kale `python3`.
@@ -284,7 +295,7 @@ Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is ge
 python3 -m unittest discover -s test -v
 ```
 
-64 tests, waaronder: uploaden en downloaden over gewoon FTP, over FTPS, actieve modus, hervatten vanaf een byte, MLSD- en LIST-lijsten, rechten per accounttype, paden buiten de map, de blokkadelijst, de toegangslijst, te veel inlogpogingen, en of het dashboard-script wel compileert.
+74 tests, waaronder: uploaden en downloaden over gewoon FTP, over FTPS, actieve modus, hervatten vanaf een byte, MLSD- en LIST-lijsten, rechten per accounttype, paden buiten de map, de blokkadelijst, de toegangslijst, te veel inlogpogingen, en of het dashboard-script wel compileert.
 
 Daarnaast is er een **zelfproef** die het hele pakket van begin tot eind doorloopt — precies wat er in de Windows-CI gebeurt, zodat een groen CI-vinkje betekent dat het gebouwde `.exe` echt werkt:
 

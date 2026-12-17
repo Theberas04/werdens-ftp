@@ -160,6 +160,45 @@ def doe_zelftest(rapportpad: str, gegeven_map: str | None = None) -> int:
             raise AssertionError("bestand van de inleverpagina staat niet in de map")
         rapport.schrijf("   inleverpagina ok (bestand ontvangen en opgeslagen)")
 
+        rapport.markeer("inleverpagina: inloggen met de FTP-gegevens")
+        with urllib.request.urlopen(basis_inlever + "/", timeout=10) as antwoord:
+            pagina = antwoord.read().decode("utf-8")
+        if "Inloggen" not in pagina:
+            raise AssertionError("inlogpagina toont geen inlogformulier")
+        login = urllib.request.Request(
+            basis_inlever + "/api/inloggen",
+            data=json.dumps({"gebruiker": "proef", "wachtwoord": "proef123"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(login, timeout=10) as antwoord:
+            uitslag = json.loads(antwoord.read().decode("utf-8"))
+            koek = (antwoord.getheader("Set-Cookie") or "").split(";")[0]
+        if not uitslag.get("ok") or not koek:
+            raise AssertionError("inloggen op de inleverpagina mislukte: %r" % uitslag)
+
+        upload = urllib.request.Request(
+            basis_inlever + "/api/upload?naam=via-login.txt",
+            data=b"ingeleverd na inloggen", method="POST",
+            headers={"Cookie": koek})
+        with urllib.request.urlopen(upload, timeout=10) as antwoord:
+            uitslag = json.loads(antwoord.read().decode("utf-8"))
+        if not uitslag.get("ok"):
+            raise AssertionError("upload na inloggen mislukte: %r" % uitslag)
+        if not os.path.isfile(os.path.join(opslag.home_van(opslag.zoek_account("proef")),
+                                           "via-login.txt")):
+            raise AssertionError("bestand na inloggen staat niet in de eigen map")
+
+        fout = urllib.request.Request(
+            basis_inlever + "/api/inloggen",
+            data=json.dumps({"gebruiker": "proef", "wachtwoord": "fout"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            urllib.request.urlopen(fout, timeout=10)
+            raise AssertionError("een verkeerd wachtwoord werd geaccepteerd")
+        except urllib.error.HTTPError as f:
+            if f.code != 401:
+                raise AssertionError("verkeerd wachtwoord gaf %s in plaats van 401" % f.code)
+        rapport.schrijf("   inloggen ok (zelfde gegevens als FTP, fout wachtwoord geweigerd)")
+
         rapport.markeer("opslaglocatie controleren en wijzigen")
         nieuwe_opslag = os.path.join(werkmap, "nas-proef")
         os.makedirs(nieuwe_opslag, exist_ok=True)
