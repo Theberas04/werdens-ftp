@@ -31,6 +31,11 @@ Het dashboard heeft vijf schermen: **Overzicht**, **Accounts**, **Bestanden**, *
 |---|---|
 | ![Instellingen](docs/img/instellingen.png) | ![Inloggen](docs/img/inloggen.png) |
 
+De inleverpagina die u naar een leverancier stuurt — geen FileZilla nodig, en via een
+Cloudflare Tunnel blijft uw IP-adres verborgen:
+
+![Inleverpagina](docs/img/inleverpagina.png)
+
 Op een telefoon of tablet werkt het ook:
 
 <img src="docs/img/mobiel-overzicht.png" alt="Mobiele weergave" width="300">
@@ -163,7 +168,7 @@ Alles hieronder is zelf geschreven op de standaardbibliotheek. Het FTP-protocol 
 - **Toegangslijst op IP en netwerk**: alleen toestaan vanaf (bijv. `192.168.1.0/24`) en weigeren vanaf
 - **Blokkeerlijst van bestandstypen** (`*.exe`, `*.bat` …) — die kunnen niet omhoog of omlaag
 - Maximale bestandsgrootte, **ruimtelimiet per account in MB**, en een **snelheidslimiet in kB/s**
-- **Rechten per map**: beperk per map wat er mag, ongeacht de rechten van het account
+- **Rechten per map** (zie `docs/img/instellingen-rechten.png`): beperk per map wat er mag, ongeacht de rechten van het account
   (bijvoorbeeld een inkomende map die alleen-lezen wordt zodra u hem hebt verwerkt)
 - **Extra servers**: een tweede of derde FTP-poort met een eigen hoofdmap en eigen
   welkomsttekst — bijvoorbeeld een aparte poort voor klanten
@@ -252,7 +257,7 @@ deploy/
 scripts/
   shoot.py                 schermafbeeldingen maken van het dashboard
   neem-demo-op.mjs         demo-video opnemen via het DevTools-protocol
-test/test_engine.py        63 tests
+test/test_engine.py        64 tests
 ```
 
 Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is geen vergetelheid: de app draait op een kale `python3`.
@@ -279,7 +284,7 @@ Er is geen `package.json` en er is geen `requirements.txt` met inhoud. Dat is ge
 python3 -m unittest discover -s test -v
 ```
 
-63 tests, waaronder: uploaden en downloaden over gewoon FTP, over FTPS, actieve modus, hervatten vanaf een byte, MLSD- en LIST-lijsten, rechten per accounttype, paden buiten de map, de blokkadelijst, de toegangslijst, te veel inlogpogingen, en of het dashboard-script wel compileert.
+64 tests, waaronder: uploaden en downloaden over gewoon FTP, over FTPS, actieve modus, hervatten vanaf een byte, MLSD- en LIST-lijsten, rechten per accounttype, paden buiten de map, de blokkadelijst, de toegangslijst, te veel inlogpogingen, en of het dashboard-script wel compileert.
 
 Daarnaast is er een **zelfproef** die het hele pakket van begin tot eind doorloopt — precies wat er in de Windows-CI gebeurt, zodat een groen CI-vinkje betekent dat het gebouwde `.exe` echt werkt:
 

@@ -314,7 +314,7 @@ class Sessie(threading.Thread):
         self._hernoem_vanaf = None
         self._passieve_socket = None
         self._actief_adres = None
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
         self._pogingen = 0
         self._overdracht_bytes = 0
         self._start = None
@@ -341,7 +341,7 @@ class Sessie(threading.Thread):
         try:
             self.verbinding.sendall((regel + "\r\n").encode("utf-8"))
         except (OSError, ValueError):
-            self._stop.set()
+            self._stop_event.set()
 
     def _meer(self, code: str, regels) -> None:
         regels = list(regels)
@@ -370,7 +370,7 @@ class Sessie(threading.Thread):
                 return None
 
     def beëindig(self) -> None:
-        self._stop.set()
+        self._stop_event.set()
         self._sluit_passief()
         try:
             self.verbinding.shutdown(socket.SHUT_RDWR)
@@ -420,7 +420,7 @@ class Sessie(threading.Thread):
         self._meld("verbinding")
         self._stuur("220 %s" % (inst.get("server_naam") or "Werdens FTP"))
         try:
-            while not self._stop.is_set():
+            while not self._stop_event.is_set():
                 if not self.gebruiker:
                     self.verbinding.settimeout(int(inst.get("timeout_login") or 120))
                 else:
@@ -466,7 +466,7 @@ class Sessie(threading.Thread):
             self._stuur("202 Accountcommando niet nodig.")
         elif commando == "QUIT":
             self._stuur("221 %s" % (self._inst().get("afscheid") or "Tot ziens."))
-            self._stop.set()
+            self._stop_event.set()
         elif commando == "NOOP":
             self._stuur("200 Ok.")
         elif commando == "SYST":
@@ -571,7 +571,7 @@ class Sessie(threading.Thread):
             maximum = int(inst.get("max_inlogpogingen") or 4)
             if self._pogingen >= maximum:
                 self._stuur("421 Te veel mislukte pogingen. Verbinding verbroken.")
-                self._stop.set()
+                self._stop_event.set()
             else:
                 self._stuur("530 Inloggen mislukt. Controleer gebruikersnaam en wachtwoord.")
             return
@@ -649,7 +649,7 @@ class Sessie(threading.Thread):
             self.tls_actief = True
         except (ssl.SSLError, OSError) as fout:
             self._meld("geweigerd", bericht="TLS-onderhandeling mislukt: %s" % fout)
-            self._stop.set()
+            self._stop_event.set()
 
     def _cmd_prot(self, argument: str) -> None:
         argument = argument.upper()

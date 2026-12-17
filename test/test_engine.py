@@ -803,6 +803,22 @@ class HostnaamTests(unittest.TestCase):
             shutil.rmtree(m, ignore_errors=True)
 
 
+class SessieAttributenTests(unittest.TestCase):
+    def test_sessie_overschrijft_geen_thread_attributen(self):
+        """`_stop` is een interne methode van threading.Thread.
+
+        Overschrijf je die met een Event, dan werkt is_alive() en join() niet meer
+        (TypeError: 'Event' object is not callable) — dat kwam pas op Windows aan
+        het licht, bij het opruimen van de tests.
+        """
+        from engine.ftpserver import Sessie
+        for naam in ("_stop", "_stop_event"):
+            if naam == "_stop":
+                self.assertNotIn("_stop", Sessie.__dict__,
+                                 "Sessie mag _stop niet overschrijven")
+        self.assertIn("_stop_event", Sessie.__init__.__code__.co_names)
+
+
 class OpslagTests(unittest.TestCase):
     def test_wachtwoord_afdruk(self):
         afdruk = opslag.hash_wachtwoord("hallo")
